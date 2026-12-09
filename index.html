@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sacha Soulat Simulator – Portfolio Monte Carlo &amp; Backtest</title>
+<meta name="description" content="Educational portfolio simulator: build a portfolio, project it with Monte Carlo, backtest it against the S&amp;P 500 and replay past crises.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="canonical" href="https://sacha-soulat-simulator.netlify.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sacha Soulat Simulator">
+<meta property="og:title" content="Sacha Soulat Simulator – Portfolio Monte Carlo &amp; Backtest">
+<meta property="og:description" content="Build a portfolio, see 1,000 possible futures, compare it with the S&amp;P 500 and replay the 2000, 2008, 2020 and 2022 crises. Educational, not investment advice.">
+<meta property="og:url" content="https://sacha-soulat-simulator.netlify.app/">
+<meta property="og:image" content="https://sacha-soulat-simulator.netlify.app/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sacha Soulat Simulator: projected portfolio fan chart">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css?v=20261209">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Sacha Soulat Simulator","url":"https://sacha-soulat-simulator.netlify.app/","description":"Educational portfolio simulator: Monte Carlo projection, backtest against the S&P 500 and replay of past crises.","applicationCategory":"EducationalApplication","operatingSystem":"Any","isAccessibleForFree":true,"inLanguage":"en","author":{"@type":"Person","name":"Sacha Soulat"}}</script>
+</head>
+<body>
+<header class="top">
+  <h1 class="brand"><span class="logo" aria-hidden="true"></span><span>Sacha Soulat <b>Simulator</b><span class="tagline">Portfolio risk simulator</span></span></h1>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="t-sim" data-tab="sim" aria-controls="tab-sim" aria-selected="true">Simulation</button>
+    <button role="tab" id="t-bt" data-tab="bt" aria-controls="tab-bt" aria-selected="false" tabindex="-1">Backtest</button>
+    <button role="tab" id="t-cr" data-tab="cr" aria-controls="tab-cr" aria-selected="false" tabindex="-1">Crises</button>
+    <button role="tab" id="t-as" data-tab="as" aria-controls="tab-as" aria-selected="false" tabindex="-1">Assets</button>
+    <button role="tab" id="t-me" data-tab="me" aria-controls="tab-me" aria-selected="false" tabindex="-1"><span class="long">Methodology</span><span class="short">Method</span></button>
+  </nav>
+</header>
+<noscript><p class="noscript">This simulator runs in your browser and needs JavaScript. Please enable it to see the projections.</p></noscript>
+
+<main class="layout">
+  <section class="main">
+
+    <!-- SIMULATION -->
+    <div class="panel" id="tab-sim" role="tabpanel" aria-labelledby="t-sim">
+      <h2 class="sr">Simulation</h2>
+      <div class="mobileBar" id="mobileBar"><span id="mobileSum"></span><button type="button" id="mobileEdit">Edit portfolio</button></div>
+      <p class="eyebrow">Projected value · median scenario · nominal dollars, before inflation</p>
+      <p class="big" id="heroValue" aria-live="polite">—</p>
+      <p class="delta" id="heroDelta">&nbsp;</p>
+      <div class="pills" id="horizonPills" role="group" aria-label="Projection horizon">
+        <button data-y="5" aria-pressed="false">5Y</button><button data-y="10" aria-pressed="false">10Y</button><button data-y="20" class="on" aria-pressed="true">20Y</button><button data-y="30" aria-pressed="false">30Y</button>
+      </div>
+      <div class="fig" id="simFig"><svg id="simChart" role="img" aria-label="Monte Carlo projection chart" tabindex="0"></svg><div class="tip" id="simTip" hidden></div></div>
+      <div class="legend">
+        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw sp"></i>100% S&amp;P 500 (median)</span><span><i class="sw inv"></i>Money invested</span>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h3>Risk level</h3>
+          <div class="gauge"><svg id="gauge" viewBox="0 0 240 140" role="img" aria-label="Risk gauge"></svg><div class="gaugeLabel"><b id="riskLabel">—</b><span id="riskVol"></span></div></div>
+        </div>
+        <div class="card">
+          <h3>Risk indicators</h3>
+          <dl class="metrics" id="metrics"></dl>
+        </div>
+      </div>
+    </div>
+
+    <!-- BACKTEST -->
+    <div class="panel" id="tab-bt" role="tabpanel" aria-labelledby="t-bt" hidden>
+      <h2 class="sr">Backtest</h2>
+      <p class="eyebrow">Backtest · real monthly history</p>
+      <p class="big" id="btValue" aria-live="polite">—</p>
+      <p class="delta" id="btDelta">&nbsp;</p>
+      <div class="pills" id="btPills" role="group" aria-label="Backtest period"><button data-y="1" aria-pressed="false">1Y</button><button data-y="3" aria-pressed="false">3Y</button><button data-y="5" aria-pressed="false">5Y</button><button data-y="10" aria-pressed="false">10Y</button><button data-y="20" class="on" aria-pressed="true">20Y</button></div>
+      <div class="fig" id="btFig"><svg id="btChart" role="img" aria-label="Backtest chart" tabindex="0"></svg><div class="tip" id="btTip" hidden></div></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span><span><i class="sw inv"></i>Money invested</span></div>
+      <div class="card"><h3>Portfolio vs S&amp;P 500</h3><div class="scroll"><table class="tbl" id="btTable"></table></div><p class="note" id="btNote"></p></div>
+    </div>
+
+    <!-- CRISES -->
+    <div class="panel" id="tab-cr" role="tabpanel" aria-labelledby="t-cr" hidden>
+      <p class="eyebrow">Stress test · what if you had held this portfolio?</p>
+      <h2 class="h1">Past crises, replayed</h2>
+      <div class="crisisGrid" id="crisisGrid"></div>
+      <div class="fig small" id="crFig"><svg id="crChart" role="img" aria-label="Crisis chart" tabindex="0"></svg><div class="tip" id="crTip" hidden></div></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span></div>
+      <p class="note" id="crNote"></p>
+    </div>
+
+    <!-- ASSET LIBRARY -->
+    <div class="panel" id="tab-as" role="tabpanel" aria-labelledby="t-as" hidden>
+      <p class="eyebrow">Asset library · <span id="asCount"></span></p>
+      <h2 class="h1">Choose what goes in your portfolio</h2>
+      <p class="muted">Global indices, the 5 largest companies by market cap in each of the 11 sectors worldwide, bonds, commodities, themes and crypto. Each asset shows its description and source.</p>
+      <label class="search"><span class="sr">Search assets</span><input id="asQ" type="search" placeholder="Search a name, ticker or sector…" autocomplete="off"></label>
+      <div class="chips scrollx" id="asCats"></div>
+      <div id="asList" class="asList"></div>
+      <p class="note">Market caps: companiesmarketcap.com, read on 8–9 December 2026; sectors follow the GICS classification, assigned by hand (SpaceX and Anthropic are recent listings and their classification is our own choice). Rankings change every day.</p>
+    </div>
+
+    <!-- METHODOLOGY -->
+    <div class="panel prose" id="tab-me" role="tabpanel" aria-labelledby="t-me" hidden>
+      <h2 class="h1">How this simulator works</h2>
+      <p>This page explains where every number comes from, what the model assumes and where it can be wrong. Nothing here is investment advice.</p>
+      <h3>Data</h3>
+      <ul id="dataList"></ul>
+      <h3>Model</h3>
+      <ul>
+        <li><b>Monte Carlo, month by month.</b> 1,000 random futures are simulated (500 when the portfolio holds more than 25 assets, to keep the page fast). Each month, contributions are added first, then the portfolio earns that month's return. Weights are rebalanced every month.</li>
+        <li><b>Expected growth and volatilities.</b> The "expected" figure of each asset is its <i>median</i> yearly growth (the growth of the middle scenario), not its average return. For the S&amp;P 500 and gold it is measured on the history window you pick (all data since 1999 by default, or the last 5, 10 or 20 years). For US Treasuries it is the current 10-year yield, because a bond held to maturity earns its yield, while past bond returns mostly reflect past rate moves. Volatilities come from the same window. Other assets use editable estimates, marked <span class="tag est">Estimate</span>.</li>
+        <li><b>Correlations.</b> Measured between S&amp;P 500, Treasuries, gold and EUR/USD. Other assets follow one of these factors with a set correlation, plus a shared shock inside their group (for example all crypto assets move together more).</li>
+        <li><b>Fat tails.</b> Shocks follow a Student-t distribution (5 degrees of freedom) with a common scale, so big falls are more likely than in a normal distribution and tend to hit all assets in the same month. The shock size is capped at 3× to avoid absurd one-month jumps. Limit: because each month is drawn independently, these extreme months largely average out over a year, so one-year risk figures change little when fat tails are switched on. Real markets also cluster their bad months (volatility clustering), which this model does not capture.</li>
+        <li><b>Currency risk.</b> Results are in US dollars. Assets in euros carry the EUR/USD risk measured from history. Other currencies (pound, Swiss franc, yen, yuan, Hong Kong dollar, rupee, won, Taiwan dollar, riyal, Australian dollar) use estimated volatilities and a partial link to EUR/USD.</li>
+        <li><b>Volatility correction.</b> The historical series are monthly averages, which smooth prices and understate volatility. Historical volatilities are multiplied by √1.5 ≈ 1.22 (Working, 1960). Backtests use the raw series, so their volatility and drawdowns are understated.</li>
+        <li><b>Average vs median.</b> "Median growth" is the yearly growth of the middle scenario; "average return" adds half the variance, which is why it is higher.</li>
+        <li><b>Risk level.</b> The gauge uses the European SRRI scale (1 to 7) from the portfolio's yearly volatility: 1 below 0.5%, 2 up to 2%, 3 up to 5%, 4 up to 10%, 5 up to 15%, 6 up to 25%, 7 above.</li>
+        <li><b>Bad year.</b> The average loss over the worst 5% of simulated first years (expected shortfall, or CVaR 95%). It replaces the 95% Value at Risk, which ignores how deep the worst cases go.</li>
+        <li><b>Benchmark.</b> The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
+        <li><b>Sharpe ratio.</b> (average return − risk-free rate) ÷ volatility. The risk-free rate is the latest 10-year Treasury yield in the data.</li>
+        <li><b>Profiles.</b> Illustrative allocations: Conservative 25% stocks / 60% bonds / 15% gold, Balanced 55/35/10, Growth 80/10/10. They are not recommendations.</li>
+      </ul>
+      <h3>Limits</h3>
+      <ul>
+        <li>Past returns, especially over short windows, are a poor guide to future returns.</li>
+        <li>Estimated assets in backtests and crises are proxies built from their factor (for example Bitcoin "replayed" in 2000 is a statistical construction, not real history). They only carry market-wide risk, so their real swings would be much larger.</li>
+        <li>No taxes, trading costs or currency hedging are modelled.</li>
+        <li>All amounts are nominal US dollars: inflation is not deducted.</li>
+      </ul>
+      <p class="note">Built by Sacha Soulat with AI assistance (Claude) for the Co-Intelligence: AI Literacy course. Educational use only, not investment advice.</p>
+    </div>
+  </section>
+
+  <!-- HOLDINGS (right column) -->
+  <aside class="side" id="side" aria-label="Portfolio and settings">
+    <div class="card sticky">
+      <div class="row between"><h2>Portfolio</h2><span class="row"><span class="muted small" id="wTotal" aria-live="polite"></span><button type="button" class="chipBtn" id="normBtn" hidden>Make 100%</button></span></div>
+      <div class="chips" id="profiles"></div>
+      <ul class="holdings" id="holdings"></ul>
+      <label class="add"><span class="sr">Add an asset</span><select id="addSel"></select></label>
+
+      <h2 class="mt">Settings</h2>
+      <div class="form">
+        <label>Starting capital ($)<input id="cap" type="number" min="0" step="1000" inputmode="numeric"></label>
+        <label>Monthly contribution ($)<input id="mon" type="number" min="0" step="50" inputmode="numeric"></label>
+        <label>Annual fees (%)<input id="fee" type="number" min="0" step="0.05"></label>
+        <label>History window for stats
+          <select id="win"><option value="5">Last 5 years</option><option value="10">Last 10 years</option><option value="20">Last 20 years</option><option value="0">All (since 1999)</option></select>
+        </label>
+        <label class="check"><input id="fat" type="checkbox"> Fat tails (crash-prone shocks)</label>
+        <button type="button" class="linkBtn" id="resetBtn">Reset to defaults</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<section class="facts" id="facts-sec">
+  <h2 class="h2">Key facts</h2>
+  <div class="factGrid" id="facts"></div>
+</section>
+
+<footer class="foot">Built by Sacha Soulat with AI assistance for the Co-Intelligence: AI Literacy course · Educational simulation, not investment advice · Past performance does not guarantee future results · Data: Shiller / datahub.io, World Bank, Federal Reserve</footer>
+
+<dialog class="dbox" id="dlg" aria-labelledby="dlgT"><h3 id="dlgT"></h3><p id="dlgB"></p><button id="dlgX" type="button">Got it</button></dialog>
+
+<script src="js/data.js?v=20261209" defer></script>
+<script src="js/assets.js?v=20261209" defer></script>
+<script src="js/model.js?v=20261209" defer></script>
+<script src="js/app.js?v=20261209" defer></script>
+</body>
+</html>
