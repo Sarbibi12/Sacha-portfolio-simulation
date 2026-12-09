@@ -88,28 +88,43 @@
       if (fxp) { p.fxc = fxp.c; p.fxv = fxp.vol == null ? opt.eurVol : fxp.vol / 100; } else { p.fxc = 0; p.fxv = 0; }
       if (a.hist) {
         var s = fs.stats[a.base];
-        p.mu = h.mu != null ? h.mu / 100 : s.cagr;
+        p.mu = h.mu != null ? h.mu / 100 : histMu(a.base, fs, opt.lastYield);
         p.vol = h.vol != null ? h.vol / 100 : s.vol * (opt.volFix ? AVG_VOL_FIX : 1);
         p.rho = 1; p.g = 0;
       } else {
         p.mu = (h.mu != null ? h.mu : a.mu) / 100; p.vol = (h.vol != null ? h.vol : a.vol) / 100;
         p.rho = a.rho; p.group = a.group; p.g = GROUP_CORR[a.group] || 0;
       }
+      // Guards: growth cannot be below -95%/yr, volatility cannot be negative
+      if (!isFinite(p.mu)) p.mu = 0;
+      p.mu = Math.max(MU_MIN, p.mu);
+      if (!isFinite(p.vol) || p.vol < 0) p.vol = 0;
+      p.vol = Math.min(VOL_MAX, p.vol);
       return p;
     });
+  }
+  var MU_MIN = -0.95, VOL_MAX = 2;
+  // Expected median growth of a history asset. Treasuries: the current 10-year yield is the best
+  // forward estimate (a bond held to maturity earns its yield); past bond returns mostly reflect past rate moves.
+  function histMu(base, fs, lastYield) {
+    if (base === "ust" && lastYield != null) return lastYield / 100;
+    return fs.stats[base].cagr;
   }
 
   // ---------- Monte Carlo ----------
   // Monthly steps, contributions at the start of each month, monthly rebalancing to target weights,
   // fees taken monthly, Student-t shocks (common scale => joint crashes) when fatTails is on.
   function simulate(cfg) {
-    var hist = cfg.hist, fs = factorStats(hist, cfg.window), opt = { volFix: cfg.volFix !== false };
+    var hist = cfg.hist, fs = factorStats(hist, cfg.window), opt = { volFix: cfg.volFix !== false, lastYield: hist.meta.lastYield };
     opt.eurVol = fs.stats.fx.vol * (opt.volFix ? AVG_VOL_FIX : 1);
     var P = resolve(cfg.holdings, fs, opt), n = P.length;
     var ccys = {}; P.forEach(function (p) { if (p.fxv > 0 && p.fxc < 1) ccys[p.ccy] = 1; });
     var ck = Object.keys(ccys);
     var T = Math.round(cfg.years * 12), N = cfg.paths || 1000, nu = 5;
-    var L = cholesky(fs.corr), u = rng(cfg.seed || 12345), g = gaussFactory(u);
+    var L = cholesky(fs.corr), seed = cfg.seed || 12345;
+    // Two random streams: market factors (shared by every portfolio, so the S&P 500 benchmark does not change
+    // when you edit the portfolio) and asset-specific shocks.
+    var gm = gaussFactory(rng(seed)), g = gaussFactory(rng(seed ^ 0x9e3779b9));
     var fxVol = fs.stats.fx.vol * (opt.volFix ? AVG_VOL_FIX : 1) / Math.sqrt(12);
     var fee = (cfg.fee || 0) / 100 / 12;
     var spMu = Math.log(1 + fs.stats.sp.cagr) / 12, spVol = fs.stats.sp.vol * (opt.volFix ? AVG_VOL_FIX : 1) / Math.sqrt(12);
@@ -124,8 +139,8 @@
       var v = cap, b = cap, ix = 1, peak = 1, dd = 0, y1 = 1;
       vals[0][i] = v; bench[0][i] = b;
       for (t = 1; t <= T; t++) {
-        var scale = cfg.fatTails === false ? 1 : Math.min(3, Math.sqrt((nu - 2) / chi2(g, nu))); // capped: keeps fat tails without infinite-mean blow-ups
-        var e = [g(), g(), g(), g()], z = [0, 0, 0, 0];
+        var scale = cfg.fatTails === false ? 1 : Math.min(3, Math.sqrt((nu - 2) / chi2(gm, nu))); // capped: keeps fat tails without infinite-mean blow-ups
+        var e = [gm(), gm(), gm(), gm()], z = [0, 0, 0, 0];
         for (k = 0; k < 4; k++) { var s = 0; for (var j = 0; j <= k; j++) s += L[k][j] * e[j]; z[k] = s * scale; }
         var F = { sp: z[0], ust: z[1], gold: z[2] }, fxz = z[3], G = {};
         for (k = 0; k < gk.length; k++) G[gk[k]] = g() * scale;
@@ -140,15 +155,16 @@
           if (p.fxv > 0) lr += p.fxv / Math.sqrt(12) * (p.fxc * fxz + (p.fxc < 1 ? Math.sqrt(1 - p.fxc * p.fxc) * Cz[p.ccy] : 0));
           rp += p.w * (Math.exp(lr) - 1);
         }
-        rp -= fee;
+        rp = Math.max(-1, rp - fee); // a portfolio cannot lose more than 100% in a month
         v = (v + mon) * (1 + rp);
-        b = (b + mon) * Math.exp(spMu + spVol * F.sp) - (b + mon) * fee;
+        b = (b + mon) * Math.exp(spMu + spVol * F.sp); // benchmark: 100% S&P 500, no fees (same rule as backtest)
         ix *= (1 + rp); if (ix > peak) peak = ix; if (1 - ix / peak > dd) dd = 1 - ix / peak;
         if (t === 12) y1 = ix;
         vals[t][i] = v; bench[t][i] = b;
       }
       oneYear[i] = T >= 12 ? y1 - 1 : NaN; mdd[i] = dd; annRet.push(Math.pow(ix, 12 / T) - 1);
     }
+    function cvar(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }), k = Math.max(1, Math.floor(p * a.length)), s = 0; for (var j = 0; j < k; j++) s += a[j]; return -s / k; }
     function q(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))]; }
     var bands = { p10: [], p50: [], p90: [], bench50: [], invested: [] };
     for (t = 0; t <= T; t++) {
@@ -166,9 +182,9 @@
     return {
       bands: bands, T: T, invested: invested, factor: fs, holdings: P,
       median: q(fin, 0.5), p10: q(fin, 0.1), p90: q(fin, 0.9), p5: q(fin, 0.05), benchMedian: q(bench[T], 0.5),
-      probLoss: loss / N, var95: T >= 12 ? -q(oneYear, 0.05) : NaN, medMDD: q(mdd, 0.5), worstMDD: q(mdd, 0.95),
+      probLoss: loss / N, var95: T >= 12 ? -q(oneYear, 0.05) : NaN, var99: T >= 12 ? -q(oneYear, 0.01) : NaN, cvar95: T >= 12 ? cvar(oneYear, 0.05) : NaN, medMDD: q(mdd, 0.5), worstMDD: q(mdd, 0.95),
       medCAGR: annVols[Math.floor(annVols.length / 2)], expRet: expRet, vol: monthlyVol,
-      sharpe: (expRet - rf) / monthlyVol, rf: rf
+      sharpe: monthlyVol > 1e-9 ? (expRet - rf) / monthlyVol : NaN, rf: rf
     };
   }
 
@@ -197,7 +213,7 @@
   // r = mu/12 + beta * (r_base - mean_base), beta = rho * vol / vol_base, plus EUR/USD moves for non-USD assets.
   function assetReturnFn(hist, holdings, fs) {
     var eurVol = fs.stats.fx.vol * AVG_VOL_FIX;
-    var P = resolve(holdings, fs, { volFix: true, eurVol: eurVol });
+    var P = resolve(holdings, fs, { volFix: true, eurVol: eurVol, lastYield: hist.meta.lastYield });
     var col = { sp: 1, ust: 2, gold: 3 };
     return {
       P: P,
@@ -240,7 +256,7 @@
     out.stats = {
       cum: ix - 1, bcum: bx - 1, cagr: Math.pow(ix, 12 / n) - 1, bcagr: Math.pow(bx, 12 / n) - 1,
       vol: n > 2 ? vol(out.pr) : NaN, bvol: n > 2 ? vol(out.br) : NaN, mdd: dd, bmdd: bdd,
-      best: Math.max.apply(null, out.pr), worst: Math.min.apply(null, out.pr), proxies: f.P.filter(function (p) { return !p.hist; }).map(function (p) { return p.name; })
+      best: Math.max.apply(null, out.pr), worst: Math.min.apply(null, out.pr), bbest: Math.max.apply(null, out.br), bworst: Math.min.apply(null, out.br), proxies: f.P.filter(function (p) { return !p.hist; }).map(function (p) { return p.name; })
     };
     // months to recover after the window (portfolio index back to its pre-crisis level)
     if (cfg.recovery) {
@@ -257,12 +273,18 @@
   }
 
   function prevMonth(m) { var y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1; if (mo === 0) { y--; mo = 12; } return y + "-" + (mo < 10 ? "0" : "") + mo; }
+  // European SRRI scale (UCITS KIID, CESR/10-673): risk class 1 to 7 from annual volatility
+  var RISK_BANDS = [[0, 0.005, "Very low"], [0.005, 0.02, "Low"], [0.02, 0.05, "Low to medium"], [0.05, 0.10, "Medium"],
+    [0.10, 0.15, "Medium to high"], [0.15, 0.25, "High"], [0.25, 0.40, "Very high"]];
   function riskLevel(vol) {
-    var lv = [[0.05, "Very low"], [0.09, "Low"], [0.13, "Moderate"], [0.18, "High"], [Infinity, "Very high"]];
-    for (var i = 0; i < lv.length; i++) if (vol < lv[i][0]) return { idx: i, label: lv[i][1] };
+    if (vol !== vol || vol < 0) vol = 0; // NaN or negative: lowest class; Infinity falls in class 7
+    for (var i = 0; i < RISK_BANDS.length; i++) {
+      var b = RISK_BANDS[i];
+      if (vol < b[1] || i === RISK_BANDS.length - 1) return { idx: i, cls: i + 1, label: b[2], pos: (i + Math.min(1, (vol - b[0]) / (b[1] - b[0]))) / RISK_BANDS.length };
+    }
   }
 
   var API = { LIB: LIB, FX: FXP, CLASS_ORDER: A.CLASS_ORDER, PROFILES: PROFILES, CRISES: CRISES, GROUP_CORR: GROUP_CORR, AVG_VOL_FIX: AVG_VOL_FIX,
-    factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
+    RISK_BANDS: RISK_BANDS, MU_MIN: MU_MIN, VOL_MAX: VOL_MAX, histMu: histMu, factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.SIM = API;
 })(this);

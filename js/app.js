@@ -3,10 +3,10 @@
   const H = window.HIST, S = window.SIM;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const usd = (x) => (x < 0 ? "−$" : "$") + Math.round(Math.abs(x)).toLocaleString("en-US");
+  const usd = (x) => !isFinite(x) ? "—" : (x < 0 ? "−$" : "$") + Math.round(Math.abs(x)).toLocaleString("en-US");
   const usdK = (x) => Math.abs(x) >= 1e6 ? "$" + (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(x / 1000) + "k";
-  const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
-  const spct = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(d) + "%";
+  const pct = (x, d = 1) => !isFinite(x) ? "—" : (x * 100).toFixed(d) + "%";
+  const spct = (x, d = 1) => !isFinite(x) ? "—" : (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(d) + "%";
   const CLS_COL = { "Global indices": "#4c8dff", "Information Technology": "#a78bfa", "Communication Services": "#f472b6", "Consumer Discretionary": "#fb923c",
     "Consumer Staples": "#facc15", "Financials": "#38bdf8", "Health Care": "#34d399", "Energy": "#f87171", "Industrials": "#94a3b8", "Materials": "#d6a36a",
     "Utilities": "#5eead4", "Real Estate": "#c084fc", "Bonds & rates": "#c3cad6", "Gold & commodities": "#e0b341", "Defence": "#ff8a65", "Long-term themes": "#2bd47d", "Crypto": "#f7a531" };
@@ -14,7 +14,7 @@
   const lib = (id) => S.LIB.find((a) => a.id === id);
 
   // ---------- state ----------
-  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 20, fat: true, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
+  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 0, fat: true, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
   let st = load();
   function profileHoldings(p) { const w = S.PROFILES[p].w; return Object.keys(w).map((id) => ({ id, w: w[id] })); }
   function load() { try { const s = JSON.parse(localStorage.getItem("sss-v2")); if (s && Array.isArray(s.holdings)) { s.holdings = s.holdings.filter((h) => lib(h.id)); if (s.holdings.length) return Object.assign({}, DEF, s); } } catch (e) {} return JSON.parse(JSON.stringify(DEF)); }
@@ -22,13 +22,13 @@
 
   // ---------- key facts (also used by the ? buttons) ----------
   const FACTS = {
-    mc: ["Monte Carlo simulation", "Instead of one forecast, the simulator draws 1,000 possible futures from the assets' returns, volatilities and correlations. The chart shows the middle path (median) and the range where 80% of futures land (10th to 90th percentile)."],
-    median: ["Median scenario", "Half of the simulated futures end above this value, half below. Median growth is the yearly growth rate of that middle path. It is not a promise: the real outcome will almost certainly differ."],
+    mc: ["Monte Carlo simulation", "Instead of one forecast, the simulator draws 1,000 possible futures (500 when the portfolio holds more than 25 assets, to keep the page fast) from the assets' returns, volatilities and correlations. The chart shows the middle path (median) and the range where 80% of futures land (10th to 90th percentile)."],
+    median: ["Median scenario", "Half of the simulated futures end above this value, half below. Median growth is the yearly growth rate of that middle path. Amounts are nominal dollars: inflation is not deducted, so $100,000 in 20 years buys less than $100,000 today. It is not a promise: the real outcome will almost certainly differ."],
     avg: ["Average vs median return", "The average yearly return is higher than the median growth rate because volatility drags compounding down: +50% then −50% averages 0% but leaves you with 75%. The average return is the one used in the Sharpe ratio."],
     vol: ["Volatility", "How much the portfolio's yearly return typically swings around its average (annualised standard deviation). 15% means a typical year can easily land 15 points above or below the average."],
     sharpe: ["Sharpe ratio", "Extra return earned per unit of risk: (average return − risk-free rate) ÷ volatility. Here the risk-free rate is the latest 10-year Treasury yield, which is stricter than the usual short-term bill rate. Above 0.5 is decent for a long-term portfolio; below 0 means the risk-free rate beats it on average."],
     mdd: ["Maximum drawdown", "The largest fall from a peak to a later low. A 30% drawdown means that at some point the portfolio lost 30% from its best level before recovering."],
-    var: ["Value at Risk (95%, 1 year)", "In the worst 5% of simulated first years, the portfolio loses at least this much. It says nothing about how bad the very worst cases are."],
+    var: ["Expected shortfall (1 year, worst 5%)", "Take the worst 5% of simulated first years (1 year in 20) and average their losses: that is the expected shortfall, also called CVaR. Unlike the simpler Value at Risk, it looks inside the bad tail instead of stopping at its edge."],
     loss: ["Probability of loss", "Share of simulated futures that end below the total amount of money you put in."],
     corr: ["Correlation", "How two assets move together, from −1 (opposite) to +1 (in lockstep). Mixing assets with low correlation, such as stocks and gold, lowers the portfolio's risk."],
     fat: ["Fat tails", "Real markets crash more often than a bell curve predicts. With fat tails on, the model uses a Student-t distribution so extreme months happen more often and hit all assets at once."],
@@ -62,7 +62,7 @@
     let html = "", last = "";
     S.CLASS_ORDER.forEach((cl) => list.filter((a) => a.cls === cl).forEach((a) => {
       if (cl !== last) { html += `<h3 class="catH">${esc(cl)}</h3>`; last = cl; }
-      const mu = a.hist ? fs.stats[a.base].cagr : a.mu / 100, vol = a.hist ? fs.stats[a.base].vol * S.AVG_VOL_FIX : a.vol / 100;
+      const mu = a.hist ? S.histMu(a.base, fs, H.meta.lastYield) : a.mu / 100, vol = a.hist ? fs.stats[a.base].vol * S.AVG_VOL_FIX : a.vol / 100;
       const tick = String(a.ticker || a.id).replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();
       html += `<div class="asRow"><span class="badge" style="background:${CLS_COL[a.cls] || "#888"}">${esc(tick)}</span>
         <div><div class="asHead"><b>${esc(a.name)}</b><span class="muted small">${esc(a.ticker)} · ${esc(a.ccy)}${a.mcap ? " · $" + (a.mcap >= 1000 ? (a.mcap / 1000).toFixed(2) + "T" : a.mcap + "B") : ""}</span><span class="tag ${a.hist ? "hist" : "est"}">${a.hist ? "History" : "Estimate"}</span></div>
@@ -87,19 +87,23 @@
     st.profile = p; editing = null; changed();
   });
   function histStats() { return S.factorStats(H, st.win); }
+  function renderTotal() {
+    const tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
+    $("wTotal").textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (tot > 0 && Math.abs(tot - 100) > 0.05 ? " · scaled to 100%" : "");
+  }
   function renderHoldings() {
-    const fs = histStats(), tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
-    $("wTotal").textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (Math.abs(tot - 100) > 0.05 ? " · scaled to 100%" : "");
+    const fs = histStats();
+    renderTotal();
     $("holdings").innerHTML = st.holdings.map((h, i) => {
       const a = lib(h.id), hist = !!a.hist, s = hist ? fs.stats[a.base] : null;
-      const mu = h.mu != null ? h.mu / 100 : hist ? s.cagr : a.mu / 100;
+      const mu = h.mu != null ? h.mu / 100 : hist ? S.histMu(a.base, fs, H.meta.lastYield) : a.mu / 100;
       const vol = h.vol != null ? h.vol / 100 : hist ? s.vol * S.AVG_VOL_FIX : a.vol / 100;
       const col = CLS_COL[a.cls] || "#888";
       const tick = a.id.replace(/[^A-Z0-9]/g, "").slice(0, 4);
       let ed = "";
       if (editing === i) ed = `<div style="grid-column:1/-1;display:flex;gap:8px;align-items:end;flex-wrap:wrap" class="form">
-          <label>Expected return %/yr<input type="number" step="0.5" data-e="mu" data-i="${i}" value="${(mu * 100).toFixed(1)}"></label>
-          <label>Volatility %/yr<input type="number" step="1" min="0" data-e="vol" data-i="${i}" value="${(vol * 100).toFixed(1)}"></label>
+          <label>Median growth %/yr<input type="number" step="0.5" min="-95" data-e="mu" data-i="${i}" value="${(mu * 100).toFixed(1)}"></label>
+          <label>Volatility %/yr<input type="number" step="1" min="0" max="200" data-e="vol" data-i="${i}" value="${(vol * 100).toFixed(1)}"></label>
           <button class="edit" data-reset="${i}">Reset</button></div>`;
       return `<li><span class="badge" style="background:${col}">${esc(tick)}</span>
         <div><div class="hn" title="${esc(a.name)}">${esc(a.name)}</div>
@@ -113,8 +117,8 @@
   }
   $("holdings").addEventListener("input", (e) => {
     const t = e.target;
-    if (t.dataset.w != null) { st.holdings[t.dataset.w].w = Math.max(0, parseFloat(t.value) || 0); st.profile = "custom"; renderProfiles(); soon(true); }
-    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.max(0, v) : v; st.profile = "custom"; renderProfiles(); soon(true); } }
+    if (t.dataset.w != null) { st.holdings[t.dataset.w].w = Math.max(0, parseFloat(t.value) || 0); st.profile = "custom"; renderProfiles(); renderTotal(); soon(true); }
+    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.max(S.MU_MIN * 100, v); st.profile = "custom"; renderProfiles(); soon(true); } }
   });
   $("holdings").addEventListener("click", (e) => {
     const d = e.target.dataset;
@@ -158,10 +162,23 @@
   function renderTab(force) {
     if (st.tab === "me") return renderMethod();
     if (st.tab === "as") return renderAssets();
-    if (!st.holdings.some((h) => +h.w > 0)) { $("heroValue").textContent = "—"; $("heroDelta").textContent = "Add at least one asset with a weight above 0%."; return; }
+    if (!st.holdings.some((h) => +h.w > 0)) return renderEmpty();
     if (st.tab === "sim") renderSim(force);
     if (st.tab === "bt") renderBt();
     if (st.tab === "cr") renderCrises();
+  }
+
+  // Empty portfolio: same message on every tab, and no stale charts or figures
+  function renderEmpty() {
+    const msg = "Add at least one asset with a weight above 0%.";
+    ["heroValue", "btValue"].forEach((id) => ($(id).textContent = "—"));
+    ["heroDelta", "btDelta"].forEach((id) => ($(id).textContent = msg));
+    ["simChart", "btChart", "crChart"].forEach((id) => { $(id).innerHTML = ""; $(id)._draw = null; });
+    ["metrics", "btTable"].forEach((id) => ($(id).innerHTML = ""));
+    $("gauge").innerHTML = ""; $("riskLabel").textContent = "—"; $("riskVol").textContent = "";
+    $("crisisGrid").innerHTML = `<p class="muted">${msg}</p>`;
+    ["btNote", "crNote"].forEach((id) => ($(id).textContent = ""));
+    lastSim = null; simDirty = true;
   }
 
   // ---------- simulation tab ----------
@@ -185,9 +202,9 @@
       gauge(r.vol);
       $("metrics").innerHTML = [
         ["Median growth", spct(r.medCAGR) + " /yr", "median"], ["Average return", spct(r.expRet) + " /yr", "avg"],
-        ["Volatility", pct(r.vol) + " /yr", "vol"], ["Sharpe (vs 10y Treasury)", r.sharpe.toFixed(2), "sharpe"],
-        ["Probability of loss", pct(r.probLoss), "loss"],
-        ["Value at Risk (1 yr, 95%)", isNaN(r.var95) ? "—" : "−" + pct(Math.max(0, r.var95)), "var"], ["Typical max drawdown", "−" + pct(r.medMDD, 0), "mdd"],
+        ["Volatility", pct(r.vol) + " /yr", "vol"], ["Sharpe (vs 10y Treasury)", isFinite(r.sharpe) ? r.sharpe.toFixed(2) : "—", "sharpe"],
+        ["Probability of loss", r.probLoss < 0.01 ? "<1%" : pct(r.probLoss), "loss"],
+        ["Bad year (worst 5%, avg loss)", isNaN(r.cvar95) ? "—" : r.cvar95 <= 0 ? "no loss" : "−" + pct(r.cvar95) + (st.cap > 0 ? " ≈ −" + usd(r.cvar95 * st.cap).replace("−", "") : ""), "var"], ["Typical max drawdown", "−" + pct(r.medMDD, 0), "mdd"],
         ["Pessimistic (10th pct)", usd(r.p10), "mc"], ["Optimistic (90th pct)", usd(r.p90), "mc"]
       ].map((m) => `<div><dt>${m[0]}<button class="q" data-f="${m[2]}" aria-label="What is ${esc(m[0])}?">?</button></dt><dd>${m[1]}</dd></div>`).join("");
     }, 20);
@@ -195,17 +212,17 @@
   $("metrics").addEventListener("click", (e) => { if (e.target.dataset.f) showFact(e.target.dataset.f); });
 
   function gauge(vol) {
-    const lv = S.riskLevel(vol), cols = ["#2bd47d", "#9fdc5a", "#e0b341", "#ff8a4c", "#ff5a5f"], cx = 120, cy = 120, R = 92;
+    const lv = S.riskLevel(vol), K = S.RISK_BANDS.length, cols = ["#2bd47d", "#6fd86a", "#b5dc5a", "#e0b341", "#ff9f4c", "#ff7a4f", "#ff5a5f"], cx = 120, cy = 120, R = 92;
     let s = "";
-    for (let i = 0; i < 5; i++) {
-      const a0 = Math.PI + (i / 5) * Math.PI + 0.03, a1 = Math.PI + ((i + 1) / 5) * Math.PI - 0.03;
+    for (let i = 0; i < K; i++) {
+      const a0 = Math.PI + (i / K) * Math.PI + 0.03, a1 = Math.PI + ((i + 1) / K) * Math.PI - 0.03;
       s += `<path d="M${cx + R * Math.cos(a0)} ${cy + R * Math.sin(a0)} A${R} ${R} 0 0 1 ${cx + R * Math.cos(a1)} ${cy + R * Math.sin(a1)}" stroke="${cols[i]}" stroke-width="${i === lv.idx ? 16 : 10}" fill="none" stroke-linecap="round" opacity="${i === lv.idx ? 1 : 0.35}"/>`;
     }
-    const f = Math.min(1, vol / 0.25), a = Math.PI + f * Math.PI;
+    const a = Math.PI + lv.pos * Math.PI;
     s += `<line x1="${cx}" y1="${cy}" x2="${cx + (R - 22) * Math.cos(a)}" y2="${cy + (R - 22) * Math.sin(a)}" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="7" fill="var(--ink)"/>`;
     $("gauge").innerHTML = s;
-    $("riskLabel").textContent = lv.label; $("riskLabel").style.color = cols[lv.idx];
-    $("riskVol").textContent = "Volatility " + pct(vol) + " per year";
+    $("riskLabel").textContent = lv.cls + "/7 · " + lv.label; $("riskLabel").style.color = cols[lv.idx];
+    $("riskVol").textContent = "Volatility " + pct(vol) + " per year · EU risk scale (SRRI)";
   }
 
   // ---------- backtest tab ----------
@@ -220,7 +237,8 @@
       tipTitle: (m) => m,
       lines: [{ v: b.invested, c: "#55555c", dash: "2 4", n: "Invested" }, { v: b.bench, c: "var(--sp)", dash: "5 4", n: "S&P 500" }, { v: b.port, c: "var(--green)", w: 2.5, n: "Portfolio", main: true }], area: true
     });
-    const rows = [["Total return", spct(s.cum), spct(s.bcum)], ["Annual return (CAGR)", spct(s.cagr), spct(s.bcagr)], ["Volatility (monthly averages, understated)", pct(s.vol), pct(s.bvol)], ["Max drawdown", "−" + pct(s.mdd), "−" + pct(s.bmdd)], ["Best month", spct(s.best), ""], ["Worst month", spct(s.worst), ""]];
+    const bLast = b.bench[n], gain = (x) => (inv > 0 ? spct(x / inv - 1) : "—");
+    const rows = [["Gain on money invested", gain(last), gain(bLast)], ["Total return (time-weighted)", spct(s.cum), spct(s.bcum)], ["Annual return (CAGR, time-weighted)", spct(s.cagr), spct(s.bcagr)], ["Volatility (monthly averages, understated)", pct(s.vol), pct(s.bvol)], ["Max drawdown", "−" + pct(s.mdd), "−" + pct(s.bmdd)], ["Best month", spct(s.best), spct(s.bbest)], ["Worst month", spct(s.worst), spct(s.bworst)]];
     $("btTable").innerHTML = `<thead><tr><th></th><th>Portfolio</th><th>S&amp;P 500</th></tr></thead><tbody>` + rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("") + `</tbody>`;
     $("btNote").textContent = (s.proxies.length ? "Approximated from their factor (no real history embedded yet): " + s.proxies.join(", ") + ". These proxies only carry market-wide risk, so their real swings and falls would have been much larger. " : "") + "Monthly-average data: real intra-month falls were deeper than shown.";
   }
