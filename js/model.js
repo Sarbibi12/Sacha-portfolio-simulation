@@ -99,10 +99,11 @@
       if (!isFinite(p.mu)) p.mu = 0;
       p.mu = Math.max(MU_MIN, p.mu);
       if (!isFinite(p.vol) || p.vol < 0) p.vol = 0;
+      p.vol = Math.min(VOL_MAX, p.vol);
       return p;
     });
   }
-  var MU_MIN = -0.95;
+  var MU_MIN = -0.95, VOL_MAX = 2;
   // Expected median growth of a history asset. Treasuries: the current 10-year yield is the best
   // forward estimate (a bond held to maturity earns its yield); past bond returns mostly reflect past rate moves.
   function histMu(base, fs, lastYield) {
@@ -154,7 +155,7 @@
           if (p.fxv > 0) lr += p.fxv / Math.sqrt(12) * (p.fxc * fxz + (p.fxc < 1 ? Math.sqrt(1 - p.fxc * p.fxc) * Cz[p.ccy] : 0));
           rp += p.w * (Math.exp(lr) - 1);
         }
-        rp -= fee;
+        rp = Math.max(-1, rp - fee); // a portfolio cannot lose more than 100% in a month
         v = (v + mon) * (1 + rp);
         b = (b + mon) * Math.exp(spMu + spVol * F.sp); // benchmark: 100% S&P 500, no fees (same rule as backtest)
         ix *= (1 + rp); if (ix > peak) peak = ix; if (1 - ix / peak > dd) dd = 1 - ix / peak;
@@ -276,7 +277,7 @@
   var RISK_BANDS = [[0, 0.005, "Very low"], [0.005, 0.02, "Low"], [0.02, 0.05, "Low to medium"], [0.05, 0.10, "Medium"],
     [0.10, 0.15, "Medium to high"], [0.15, 0.25, "High"], [0.25, 0.40, "Very high"]];
   function riskLevel(vol) {
-    if (!isFinite(vol) || vol < 0) vol = 0;
+    if (vol !== vol || vol < 0) vol = 0; // NaN or negative: lowest class; Infinity falls in class 7
     for (var i = 0; i < RISK_BANDS.length; i++) {
       var b = RISK_BANDS[i];
       if (vol < b[1] || i === RISK_BANDS.length - 1) return { idx: i, cls: i + 1, label: b[2], pos: (i + Math.min(1, (vol - b[0]) / (b[1] - b[0]))) / RISK_BANDS.length };
@@ -284,6 +285,6 @@
   }
 
   var API = { LIB: LIB, FX: FXP, CLASS_ORDER: A.CLASS_ORDER, PROFILES: PROFILES, CRISES: CRISES, GROUP_CORR: GROUP_CORR, AVG_VOL_FIX: AVG_VOL_FIX,
-    RISK_BANDS: RISK_BANDS, MU_MIN: MU_MIN, histMu: histMu, factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
+    RISK_BANDS: RISK_BANDS, MU_MIN: MU_MIN, VOL_MAX: VOL_MAX, histMu: histMu, factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.SIM = API;
 })(this);

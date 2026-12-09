@@ -28,7 +28,7 @@
     vol: ["Volatility", "How much the portfolio's yearly return typically swings around its average (annualised standard deviation). 15% means a typical year can easily land 15 points above or below the average."],
     sharpe: ["Sharpe ratio", "Extra return earned per unit of risk: (average return − risk-free rate) ÷ volatility. Here the risk-free rate is the latest 10-year Treasury yield, which is stricter than the usual short-term bill rate. Above 0.5 is decent for a long-term portfolio; below 0 means the risk-free rate beats it on average."],
     mdd: ["Maximum drawdown", "The largest fall from a peak to a later low. A 30% drawdown means that at some point the portfolio lost 30% from its best level before recovering."],
-    var: ["Expected shortfall (1 year, worst 5%)", "Take the worst 5% of simulated first years (1 year in 20) and average their losses: that is the expected shortfall, also called CVaR. Unlike the simpler Value at Risk, it looks inside the bad tail, so it rises when crashes are more likely (fat tails on)."],
+    var: ["Expected shortfall (1 year, worst 5%)", "Take the worst 5% of simulated first years (1 year in 20) and average their losses: that is the expected shortfall, also called CVaR. Unlike the simpler Value at Risk, it looks inside the bad tail instead of stopping at its edge."],
     loss: ["Probability of loss", "Share of simulated futures that end below the total amount of money you put in."],
     corr: ["Correlation", "How two assets move together, from −1 (opposite) to +1 (in lockstep). Mixing assets with low correlation, such as stocks and gold, lowers the portfolio's risk."],
     fat: ["Fat tails", "Real markets crash more often than a bell curve predicts. With fat tails on, the model uses a Student-t distribution so extreme months happen more often and hit all assets at once."],
@@ -103,7 +103,7 @@
       let ed = "";
       if (editing === i) ed = `<div style="grid-column:1/-1;display:flex;gap:8px;align-items:end;flex-wrap:wrap" class="form">
           <label>Median growth %/yr<input type="number" step="0.5" min="-95" data-e="mu" data-i="${i}" value="${(mu * 100).toFixed(1)}"></label>
-          <label>Volatility %/yr<input type="number" step="1" min="0" data-e="vol" data-i="${i}" value="${(vol * 100).toFixed(1)}"></label>
+          <label>Volatility %/yr<input type="number" step="1" min="0" max="200" data-e="vol" data-i="${i}" value="${(vol * 100).toFixed(1)}"></label>
           <button class="edit" data-reset="${i}">Reset</button></div>`;
       return `<li><span class="badge" style="background:${col}">${esc(tick)}</span>
         <div><div class="hn" title="${esc(a.name)}">${esc(a.name)}</div>
@@ -118,7 +118,7 @@
   $("holdings").addEventListener("input", (e) => {
     const t = e.target;
     if (t.dataset.w != null) { st.holdings[t.dataset.w].w = Math.max(0, parseFloat(t.value) || 0); st.profile = "custom"; renderProfiles(); renderTotal(); soon(true); }
-    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.max(0, v) : Math.max(S.MU_MIN * 100, v); st.profile = "custom"; renderProfiles(); soon(true); } }
+    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.max(S.MU_MIN * 100, v); st.profile = "custom"; renderProfiles(); soon(true); } }
   });
   $("holdings").addEventListener("click", (e) => {
     const d = e.target.dataset;
@@ -173,7 +173,7 @@
     const msg = "Add at least one asset with a weight above 0%.";
     ["heroValue", "btValue"].forEach((id) => ($(id).textContent = "—"));
     ["heroDelta", "btDelta"].forEach((id) => ($(id).textContent = msg));
-    ["simChart", "btChart", "crChart"].forEach((id) => ($(id).innerHTML = ""));
+    ["simChart", "btChart", "crChart"].forEach((id) => { $(id).innerHTML = ""; $(id)._draw = null; });
     ["metrics", "btTable"].forEach((id) => ($(id).innerHTML = ""));
     $("gauge").innerHTML = ""; $("riskLabel").textContent = "—"; $("riskVol").textContent = "";
     $("crisisGrid").innerHTML = `<p class="muted">${msg}</p>`;

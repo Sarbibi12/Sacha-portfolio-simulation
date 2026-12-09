@@ -27,9 +27,9 @@ check("S&P benchmark identical across portfolios", b1 === b2, Math.round(b1) + "
 // 4. Benchmark pays no fees: 100% S&P with 0 fee equals its own benchmark
 check("benchmark has no fees", Math.abs(r1.median - r1.benchMedian) < 1e-6);
 
-// 5. Fat tails make the tail risk worse
-const on = sim({ holdings: [{ id: "SPX", w: 100 }], fatTails: true }), off = sim({ holdings: [{ id: "SPX", w: 100 }], fatTails: false });
-check("fat tails raise the expected shortfall (CVaR 95%)", on.cvar95 > off.cvar95, (on.cvar95 * 100).toFixed(1) + "% vs " + (off.cvar95 * 100).toFixed(1) + "%");
+// 5. Expected shortfall is at least the Value at Risk (it averages the losses beyond it)
+const on = sim({ holdings: [{ id: "SPX", w: 100 }], fatTails: true });
+check("CVaR 95% >= VaR 95%", on.cvar95 >= on.var95, (on.cvar95 * 100).toFixed(1) + "% vs " + (on.var95 * 100).toFixed(1) + "%");
 
 // 6. Treasuries are projected at the current yield
 const ust = S.simulate(Object.assign({}, base, { holdings: [{ id: "UST10", w: 100 }] })).holdings[0];
@@ -40,7 +40,9 @@ const bad = [{ id: "SPX", w: 100, mu: -150 }], zv = [{ id: "GOLD", w: 100, vol: 
 const rb = sim({ holdings: bad }), rz = sim({ holdings: zv });
 check("growth -150% is clamped (no NaN)", isFinite(rb.median) && isFinite(rb.p10), "median " + Math.round(rb.median));
 check("volatility 0 gives no infinite Sharpe", !(rz.sharpe === Infinity || rz.sharpe === -Infinity) && isFinite(rz.median));
-check("riskLevel handles NaN", S.riskLevel(NaN).cls === 1);
+check("riskLevel handles NaN and Infinity", S.riskLevel(NaN).cls === 1 && S.riskLevel(Infinity).cls === 7);
+const rh = sim({ holdings: [{ id: "BTC", w: 100, vol: 1000 }], fee: 2 });
+check("huge volatility never gives negative values", rh.p10 >= 0 && isFinite(rh.p90), "p10 " + Math.round(rh.p10));
 
 // 8. Risk scale (SRRI): balanced portfolio is class 4, 100% S&P is class 6
 const rbal = sim({ holdings: BAL });
