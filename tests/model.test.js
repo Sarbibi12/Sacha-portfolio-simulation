@@ -2,8 +2,8 @@
    No dependencies. Each check prints PASS or FAIL; the script exits with code 1 if any check fails. */
 const path = require("path"), root = path.join(__dirname, "..");
 global.window = {};
-require(path.join(root, "js/data.js"));
-const S = require(path.join(root, "js/model.js")), H = window.HIST;
+require(path.join(root, "public/js/data.js"));
+const S = require(path.join(root, "public/js/model.js")), H = window.HIST;
 let fails = 0;
 function check(name, ok, detail) { console.log((ok ? "PASS " : "FAIL ") + name + (detail ? "  (" + detail + ")" : "")); if (!ok) fails++; }
 const base = { hist: H, capital: 100000, monthly: 0, fee: 0.2, window: 0, fatTails: true, years: 20, paths: 1000, seed: 20261209 };

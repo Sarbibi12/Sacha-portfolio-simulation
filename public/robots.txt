@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sacha-soulat-simulator.netlify.app/sitemap.xml

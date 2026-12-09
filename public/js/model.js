@@ -131,7 +131,10 @@
     var groups = {}; P.forEach(function (p) { if (p.group) groups[p.group] = 1; });
     var gk = Object.keys(groups);
     var drift = P.map(function (p) { return Math.log(1 + p.mu) / 12; }), sm = P.map(function (p) { return p.vol / Math.sqrt(12); });
-    var vals = [], bench = [], rets = [], idx = [], i, t, k;
+    var vals = [], bench = [], i, t, k;
+    var idio = P.map(function (p) { return p.hist ? 0 : Math.sqrt(1 - p.rho * p.rho); }), gs = P.map(function (p) { return Math.sqrt(p.g || 0); }), gi = P.map(function (p) { return Math.sqrt(1 - (p.g || 0)); });
+    var fxm = P.map(function (p) { return p.fxv / Math.sqrt(12); }), fxi = P.map(function (p) { return p.fxc < 1 ? Math.sqrt(1 - p.fxc * p.fxc) : 0; });
+    var e = new Float64Array(4), z = new Float64Array(4);
     for (t = 0; t <= T; t++) { vals.push(new Float64Array(N)); bench.push(new Float64Array(N)); }
     var oneYear = new Float64Array(N), mdd = new Float64Array(N), annRet = [];
     var cap = cfg.capital, mon = cfg.monthly || 0;
@@ -140,7 +143,7 @@
       vals[0][i] = v; bench[0][i] = b;
       for (t = 1; t <= T; t++) {
         var scale = cfg.fatTails === false ? 1 : Math.min(3, Math.sqrt((nu - 2) / chi2(gm, nu))); // capped: keeps fat tails without infinite-mean blow-ups
-        var e = [gm(), gm(), gm(), gm()], z = [0, 0, 0, 0];
+        e[0] = gm(); e[1] = gm(); e[2] = gm(); e[3] = gm();
         for (k = 0; k < 4; k++) { var s = 0; for (var j = 0; j <= k; j++) s += L[k][j] * e[j]; z[k] = s * scale; }
         var F = { sp: z[0], ust: z[1], gold: z[2] }, fxz = z[3], G = {};
         for (k = 0; k < gk.length; k++) G[gk[k]] = g() * scale;
@@ -149,10 +152,10 @@
         for (k = 0; k < n; k++) {
           var p = P[k], shock;
           if (p.hist) shock = F[p.base];
-          else shock = p.rho * F[p.base] + Math.sqrt(1 - p.rho * p.rho) * (Math.sqrt(p.g) * G[p.group] + Math.sqrt(1 - p.g) * g() * scale);
+          else shock = p.rho * F[p.base] + idio[k] * (gs[k] * (G[p.group] || 0) + gi[k] * g() * scale);
           var lr = drift[k] + sm[k] * shock;
           // currency risk: part shared with EUR/USD (measured) + part specific to the currency (estimate)
-          if (p.fxv > 0) lr += p.fxv / Math.sqrt(12) * (p.fxc * fxz + (p.fxc < 1 ? Math.sqrt(1 - p.fxc * p.fxc) * Cz[p.ccy] : 0));
+          if (p.fxv > 0) lr += fxm[k] * (p.fxc * fxz + fxi[k] * (Cz[p.ccy] || 0));
           rp += p.w * (Math.exp(lr) - 1);
         }
         rp = Math.max(-1, rp - fee); // a portfolio cannot lose more than 100% in a month
@@ -164,11 +167,15 @@
       }
       oneYear[i] = T >= 12 ? y1 - 1 : NaN; mdd[i] = dd; annRet.push(Math.pow(ix, 12 / T) - 1);
     }
-    function cvar(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }), k = Math.max(1, Math.floor(p * a.length)), s = 0; for (var j = 0; j < k; j++) s += a[j]; return -s / k; }
-    function q(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))]; }
+    // Quantiles: each array is sorted once (typed-array sort is numeric and fast), then read at several points
+    function sorted(arr) { return Float64Array.from(arr).sort(); }
+    function at(a, p) { return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))]; }
+    function q(arr, p) { return at(sorted(arr), p); }
+    function cvar(arr, p) { var a = sorted(arr), k = Math.max(1, Math.floor(p * a.length)), s = 0; for (var j = 0; j < k; j++) s += a[j]; return -s / k; }
     var bands = { p10: [], p50: [], p90: [], bench50: [], invested: [] };
     for (t = 0; t <= T; t++) {
-      bands.p10.push(q(vals[t], 0.1)); bands.p50.push(q(vals[t], 0.5)); bands.p90.push(q(vals[t], 0.9));
+      var sv = sorted(vals[t]);
+      bands.p10.push(at(sv, 0.1)); bands.p50.push(at(sv, 0.5)); bands.p90.push(at(sv, 0.9));
       bands.bench50.push(q(bench[t], 0.5)); bands.invested.push(cap + mon * t);
     }
     var invested = cap + mon * T, fin = vals[T], loss = 0;
@@ -184,6 +191,7 @@
       median: q(fin, 0.5), p10: q(fin, 0.1), p90: q(fin, 0.9), p5: q(fin, 0.05), benchMedian: q(bench[T], 0.5),
       probLoss: loss / N, var95: T >= 12 ? -q(oneYear, 0.05) : NaN, var99: T >= 12 ? -q(oneYear, 0.01) : NaN, cvar95: T >= 12 ? cvar(oneYear, 0.05) : NaN, medMDD: q(mdd, 0.5), worstMDD: q(mdd, 0.95),
       medCAGR: annVols[Math.floor(annVols.length / 2)], expRet: expRet, vol: monthlyVol,
+      spVol: fs.stats.sp.vol * (opt.volFix ? AVG_VOL_FIX : 1),
       sharpe: monthlyVol > 1e-9 ? (expRet - rf) / monthlyVol : NaN, rf: rf
     };
   }
@@ -260,7 +268,7 @@
     };
     // months to recover after the window (portfolio index back to its pre-crisis level)
     if (cfg.recovery) {
-      var lvl = ix, j = i1 + 1, m = 0; var target = 1;
+      var j = i1 + 1, m = 0, target = 1;
       // index level at end of window relative to start is ix; recover when cumulative >= 1
       var cur = ix;
       while (j < rows.length && cur < target) { cur *= 1 + f.at(rows[j]) - fee; j++; m++; }
