@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sacha Soulat Simulator</title>
+<meta name="description" content="Portfolio simulator: build a portfolio from stocks, ETFs, bonds, gold and crypto, project it with a Monte Carlo model, backtest it against the S&P 500 and replay past crises.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span>Sacha Soulat <b>Simulator</b></span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="sim" aria-selected="true">Simulation</button>
+    <button role="tab" data-tab="bt">Backtest</button>
+    <button role="tab" data-tab="cr">Crises</button>
+    <button role="tab" data-tab="as">Assets</button>
+    <button role="tab" data-tab="me">Methodology</button>
+  </nav>
+</header>
+
+<main class="layout">
+  <section class="main">
+
+    <!-- SIMULATION -->
+    <div class="panel" id="tab-sim">
+      <p class="eyebrow">Projected value · median scenario</p>
+      <h1 class="big" id="heroValue">—</h1>
+      <p class="delta" id="heroDelta">&nbsp;</p>
+      <div class="pills" id="horizonPills" aria-label="Horizon">
+        <button data-y="5">5Y</button><button data-y="10">10Y</button><button data-y="20" class="on">20Y</button><button data-y="30">30Y</button>
+      </div>
+      <div class="fig" id="simFig"><svg id="simChart" aria-label="Monte Carlo projection chart"></svg><div class="tip" id="simTip" hidden></div></div>
+      <div class="legend">
+        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw sp"></i>100% S&amp;P 500 (median)</span><span><i class="sw inv"></i>Money invested</span>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>Risk level</h2>
+          <div class="gauge"><svg id="gauge" viewBox="0 0 240 140" aria-label="Risk gauge"></svg><div class="gaugeLabel"><b id="riskLabel">—</b><span id="riskVol"></span></div></div>
+        </div>
+        <div class="card">
+          <h2>Risk indicators</h2>
+          <dl class="metrics" id="metrics"></dl>
+        </div>
+      </div>
+    </div>
+
+    <!-- BACKTEST -->
+    <div class="panel" id="tab-bt" hidden>
+      <p class="eyebrow">Backtest · real monthly history</p>
+      <h1 class="big" id="btValue">—</h1>
+      <p class="delta" id="btDelta">&nbsp;</p>
+      <div class="pills" id="btPills"><button data-y="1">1Y</button><button data-y="3">3Y</button><button data-y="5">5Y</button><button data-y="10">10Y</button><button data-y="20" class="on">20Y</button></div>
+      <div class="fig" id="btFig"><svg id="btChart" aria-label="Backtest chart"></svg><div class="tip" id="btTip" hidden></div></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span><span><i class="sw inv"></i>Money invested</span></div>
+      <div class="card"><h2>Portfolio vs S&amp;P 500</h2><div class="scroll"><table class="tbl" id="btTable"></table></div><p class="note" id="btNote"></p></div>
+    </div>
+
+    <!-- CRISES -->
+    <div class="panel" id="tab-cr" hidden>
+      <p class="eyebrow">Stress test · what if you had held this portfolio?</p>
+      <h1 class="h1">Past crises, replayed</h1>
+      <div class="crisisGrid" id="crisisGrid"></div>
+      <div class="fig small" id="crFig"><svg id="crChart" aria-label="Crisis chart"></svg><div class="tip" id="crTip" hidden></div></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span></div>
+      <p class="note" id="crNote"></p>
+    </div>
+
+    <!-- ASSET LIBRARY -->
+    <div class="panel" id="tab-as" hidden>
+      <p class="eyebrow">Asset library · <span id="asCount"></span></p>
+      <h1 class="h1">Choose what goes in your portfolio</h1>
+      <p class="muted">Global indices, the 5 largest companies by market cap in each of the 11 sectors worldwide, bonds, commodities, themes and crypto. Each asset shows its description and source.</p>
+      <label class="search"><span class="sr">Search assets</span><input id="asQ" type="search" placeholder="Search a name, ticker or sector…" autocomplete="off"></label>
+      <div class="chips scrollx" id="asCats"></div>
+      <div id="asList" class="asList"></div>
+      <p class="note">Market caps: companiesmarketcap.com, read on 8–9 December 2026; sectors follow the GICS classification, assigned by hand (SpaceX and Anthropic are recent listings and their classification is our own choice). Rankings change every day.</p>
+    </div>
+
+    <!-- METHODOLOGY -->
+    <div class="panel prose" id="tab-me" hidden>
+      <h1 class="h1">How this simulator works</h1>
+      <p>This page explains where every number comes from, what the model assumes and where it can be wrong. Nothing here is investment advice.</p>
+      <h2>Data</h2>
+      <ul id="dataList"></ul>
+      <h2>Model</h2>
+      <ul>
+        <li><b>Monte Carlo, month by month.</b> 1,000 random futures are simulated. Each month, contributions are added first, then the portfolio earns that month's return. Weights are rebalanced every month.</li>
+        <li><b>Expected returns and volatilities.</b> For the S&amp;P 500, US Treasuries and gold they are measured on the history window you pick (5, 10, 20 years or all data since 1999). For other assets they are editable estimates, marked <span class="tag est">Estimate</span>, until live data arrives.</li>
+        <li><b>Correlations.</b> Measured between S&amp;P 500, Treasuries, gold and EUR/USD. Other assets follow one of these factors with a set correlation, plus a shared shock inside their group (for example all crypto assets move together more).</li>
+        <li><b>Fat tails.</b> Shocks follow a Student-t distribution (5 degrees of freedom) with a common scale, so big falls are more likely than in a normal distribution and tend to hit all assets in the same month. The shock size is capped at 3× to avoid absurd one-month jumps.</li>
+        <li><b>Currency risk.</b> Results are in US dollars. Assets in euros carry the EUR/USD risk measured from history. Other currencies (pound, Swiss franc, yen, yuan, Hong Kong dollar, rupee, won, Taiwan dollar, riyal, Australian dollar) use estimated volatilities and a partial link to EUR/USD.</li>
+        <li><b>Volatility correction.</b> The historical series are monthly averages, which smooth prices and understate volatility. Historical volatilities are multiplied by √1.5 ≈ 1.22 (Working, 1960). Backtests use the raw series, so their volatility and drawdowns are understated.</li>
+        <li><b>Average vs median.</b> "Median growth" is the yearly growth of the middle scenario; "average return" adds half the variance, which is why it is higher.</li>
+        <li><b>Sharpe ratio.</b> (average return − risk-free rate) ÷ volatility. The risk-free rate is the latest 10-year Treasury yield in the data.</li>
+        <li><b>Profiles.</b> Illustrative allocations based on the classic 30/70, 60/40 and 80/20 stock/bond splits with a gold sleeve. They are not recommendations.</li>
+      </ul>
+      <h2>Limits</h2>
+      <ul>
+        <li>Past returns, especially over short windows, are a poor guide to future returns.</li>
+        <li>Estimated assets in backtests and crises are proxies built from their factor (for example Bitcoin "replayed" in 2000 is a statistical construction, not real history). They only carry market-wide risk, so their real swings would be much larger.</li>
+        <li>No taxes, trading costs or currency hedging are modelled.</li>
+      </ul>
+      <p class="note">Built by Sacha Soulat with AI assistance (Claude) for the Co-Intelligence: AI Literacy course. Educational use only, not investment advice.</p>
+    </div>
+  </section>
+
+  <!-- HOLDINGS (right column) -->
+  <aside class="side">
+    <div class="card sticky">
+      <div class="row between"><h2>Portfolio</h2><span class="muted small" id="wTotal"></span></div>
+      <div class="chips" id="profiles"></div>
+      <ul class="holdings" id="holdings"></ul>
+      <label class="add"><span class="sr">Add an asset</span><select id="addSel"></select></label>
+
+      <h2 class="mt">Settings</h2>
+      <div class="form">
+        <label>Starting capital ($)<input id="cap" type="number" min="0" step="1000" inputmode="numeric"></label>
+        <label>Monthly contribution ($)<input id="mon" type="number" min="0" step="50" inputmode="numeric"></label>
+        <label>Annual fees (%)<input id="fee" type="number" min="0" step="0.05"></label>
+        <label>History window for stats
+          <select id="win"><option value="5">Last 5 years</option><option value="10">Last 10 years</option><option value="20">Last 20 years</option><option value="0">All (since 1999)</option></select>
+        </label>
+        <label class="check"><input id="fat" type="checkbox"> Fat tails (crash-prone shocks)</label>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<section class="facts">
+  <h2 class="h2">Key facts</h2>
+  <div class="factGrid" id="facts"></div>
+</section>
+
+<footer class="foot">Educational simulation, not investment advice · Past performance does not guarantee future results · Data: Shiller / datahub.io, World Bank, Federal Reserve</footer>
+
+<div class="dialog" id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgT"><div class="dbox"><h3 id="dlgT"></h3><p id="dlgB"></p><button id="dlgX">Got it</button></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/model.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
