@@ -28,7 +28,7 @@
 
     <!-- SIMULATION -->
     <div class="panel" id="tab-sim">
-      <p class="eyebrow">Projected value · median scenario</p>
+      <p class="eyebrow">Projected value · median scenario · nominal dollars, before inflation</p>
       <h1 class="big" id="heroValue">—</h1>
       <p class="delta" id="heroDelta">&nbsp;</p>
       <div class="pills" id="horizonPills" aria-label="Horizon">
@@ -91,21 +91,25 @@
       <ul id="dataList"></ul>
       <h2>Model</h2>
       <ul>
-        <li><b>Monte Carlo, month by month.</b> 1,000 random futures are simulated. Each month, contributions are added first, then the portfolio earns that month's return. Weights are rebalanced every month.</li>
-        <li><b>Expected returns and volatilities.</b> For the S&amp;P 500, US Treasuries and gold they are measured on the history window you pick (5, 10, 20 years or all data since 1999). For other assets they are editable estimates, marked <span class="tag est">Estimate</span>, until live data arrives.</li>
+        <li><b>Monte Carlo, month by month.</b> 1,000 random futures are simulated (500 when the portfolio holds more than 25 assets, to keep the page fast). Each month, contributions are added first, then the portfolio earns that month's return. Weights are rebalanced every month.</li>
+        <li><b>Expected growth and volatilities.</b> The "expected" figure of each asset is its <i>median</i> yearly growth (the growth of the middle scenario), not its average return. For the S&amp;P 500 and gold it is measured on the history window you pick (all data since 1999 by default, or the last 5, 10 or 20 years). For US Treasuries it is the current 10-year yield, because a bond held to maturity earns its yield, while past bond returns mostly reflect past rate moves. Volatilities come from the same window. Other assets use editable estimates, marked <span class="tag est">Estimate</span>.</li>
         <li><b>Correlations.</b> Measured between S&amp;P 500, Treasuries, gold and EUR/USD. Other assets follow one of these factors with a set correlation, plus a shared shock inside their group (for example all crypto assets move together more).</li>
         <li><b>Fat tails.</b> Shocks follow a Student-t distribution (5 degrees of freedom) with a common scale, so big falls are more likely than in a normal distribution and tend to hit all assets in the same month. The shock size is capped at 3× to avoid absurd one-month jumps.</li>
         <li><b>Currency risk.</b> Results are in US dollars. Assets in euros carry the EUR/USD risk measured from history. Other currencies (pound, Swiss franc, yen, yuan, Hong Kong dollar, rupee, won, Taiwan dollar, riyal, Australian dollar) use estimated volatilities and a partial link to EUR/USD.</li>
         <li><b>Volatility correction.</b> The historical series are monthly averages, which smooth prices and understate volatility. Historical volatilities are multiplied by √1.5 ≈ 1.22 (Working, 1960). Backtests use the raw series, so their volatility and drawdowns are understated.</li>
         <li><b>Average vs median.</b> "Median growth" is the yearly growth of the middle scenario; "average return" adds half the variance, which is why it is higher.</li>
+        <li><b>Risk level.</b> The gauge uses the European SRRI scale (1 to 7) from the portfolio's yearly volatility: 1 below 0.5%, 2 up to 2%, 3 up to 5%, 4 up to 10%, 5 up to 15%, 6 up to 25%, 7 above.</li>
+        <li><b>Bad year.</b> The average loss over the worst 5% of simulated first years (expected shortfall, or CVaR 95%). It replaces the 95% Value at Risk, which ignores how deep the worst cases go and could even shrink when fat tails were switched on.</li>
+        <li><b>Benchmark.</b> The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
         <li><b>Sharpe ratio.</b> (average return − risk-free rate) ÷ volatility. The risk-free rate is the latest 10-year Treasury yield in the data.</li>
-        <li><b>Profiles.</b> Illustrative allocations based on the classic 30/70, 60/40 and 80/20 stock/bond splits with a gold sleeve. They are not recommendations.</li>
+        <li><b>Profiles.</b> Illustrative allocations: Conservative 25% stocks / 60% bonds / 15% gold, Balanced 55/35/10, Growth 80/10/10. They are not recommendations.</li>
       </ul>
       <h2>Limits</h2>
       <ul>
         <li>Past returns, especially over short windows, are a poor guide to future returns.</li>
         <li>Estimated assets in backtests and crises are proxies built from their factor (for example Bitcoin "replayed" in 2000 is a statistical construction, not real history). They only carry market-wide risk, so their real swings would be much larger.</li>
         <li>No taxes, trading costs or currency hedging are modelled.</li>
+        <li>All amounts are nominal US dollars: inflation is not deducted.</li>
       </ul>
       <p class="note">Built by Sacha Soulat with AI assistance (Claude) for the Co-Intelligence: AI Literacy course. Educational use only, not investment advice.</p>
     </div>
