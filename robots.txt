@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://sacha-soulat-simulator.netlify.app/sitemap.xml
+Sitemap: https://sarbibi12.github.io/Sacha-portfolio-simulation/sitemap.xml
