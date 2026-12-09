@@ -97,13 +97,13 @@
       }
       // Guards: growth cannot be below -95%/yr, volatility cannot be negative
       if (!isFinite(p.mu)) p.mu = 0;
-      p.mu = Math.max(MU_MIN, p.mu);
+      p.mu = Math.min(MU_MAX, Math.max(MU_MIN, p.mu));
       if (!isFinite(p.vol) || p.vol < 0) p.vol = 0;
       p.vol = Math.min(VOL_MAX, p.vol);
       return p;
     });
   }
-  var MU_MIN = -0.95, VOL_MAX = 2;
+  var MU_MIN = -0.95, MU_MAX = 1, VOL_MAX = 2;
   // Expected median growth of a history asset. Treasuries: the current 10-year yield is the best
   // forward estimate (a bond held to maturity earns its yield); past bond returns mostly reflect past rate moves.
   function histMu(base, fs, lastYield) {
@@ -293,6 +293,6 @@
   }
 
   var API = { LIB: LIB, FX: FXP, CLASS_ORDER: A.CLASS_ORDER, PROFILES: PROFILES, CRISES: CRISES, GROUP_CORR: GROUP_CORR, AVG_VOL_FIX: AVG_VOL_FIX,
-    RISK_BANDS: RISK_BANDS, MU_MIN: MU_MIN, VOL_MAX: VOL_MAX, histMu: histMu, factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
+    RISK_BANDS: RISK_BANDS, MU_MIN: MU_MIN, MU_MAX: MU_MAX, VOL_MAX: VOL_MAX, histMu: histMu, factorStats: factorStats, simulate: simulate, replay: replay, riskLevel: riskLevel, cholesky: cholesky, colStats: colStats };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.SIM = API;
 })(this);

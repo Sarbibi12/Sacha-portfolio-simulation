@@ -29,9 +29,10 @@
     try {
       const s = JSON.parse(localStorage.getItem("sss-v2"));
       if (!s || typeof s !== "object" || !Array.isArray(s.holdings)) return d;
-      const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id)).slice(0, S.LIB.length).map((h) => {
+      const seen = new Set();
+      const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id) && !seen.has(h.id) && seen.add(h.id)).slice(0, S.LIB.length).map((h) => {
         const o = { id: h.id, w: num(h.w, 0, 1000, 0) };
-        if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, 1000, 0);
+        if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, S.MU_MAX * 100, 0);
         if (h.vol != null && isFinite(+h.vol)) o.vol = num(h.vol, 0, S.VOL_MAX * 100, 0);
         return o;
       });
@@ -140,7 +141,7 @@
     const p = st.profile === "custom" ? "Custom" : S.PROFILES[st.profile].label, n = st.holdings.filter((h) => +h.w > 0).length;
     $("mobileSum").textContent = p + " · " + n + " asset" + (n === 1 ? "" : "s") + " · " + usdK(st.cap) + (st.mon ? " + " + usdK(st.mon) + "/mo" : "");
   }
-  $("mobileEdit").onclick = () => { $("side").scrollIntoView({ behavior: "smooth", block: "start" }); const f = $("side").querySelector("input,button,select"); if (f) setTimeout(() => f.focus({ preventScroll: true }), 400); };
+  $("mobileEdit").onclick = () => { $("side").scrollIntoView({ behavior: "smooth", block: "start" }); const f = Array.from($("side").querySelectorAll("input,button,select")).find((el) => !el.hidden && el.offsetParent !== null); if (f) setTimeout(() => f.focus({ preventScroll: true }), 400); };
   function renderHoldings() {
     const fs = histStats();
     renderTotal();
@@ -152,7 +153,7 @@
       const tick = a.id.replace(/[^A-Z0-9]/g, "").slice(0, 4);
       let ed = "";
       if (editing === i) ed = `<div style="grid-column:1/-1;display:flex;gap:8px;align-items:end;flex-wrap:wrap" class="form">
-          <label>Median growth %/yr<input type="number" step="0.5" min="-95" data-e="mu" data-i="${i}" value="${(mu * 100).toFixed(1)}"></label>
+          <label>Median growth %/yr<input type="number" step="0.5" min="-95" max="100" data-e="mu" data-i="${i}" value="${(mu * 100).toFixed(1)}"></label>
           <label>Volatility %/yr<input type="number" step="1" min="0" max="200" data-e="vol" data-i="${i}" value="${(vol * 100).toFixed(1)}"></label>
           <button class="edit" data-reset="${i}">Reset</button></div>`;
       return `<li><span class="badge" style="background:${col}">${esc(tick)}</span>
@@ -168,7 +169,7 @@
   $("holdings").addEventListener("input", (e) => {
     const t = e.target;
     if (t.dataset.w != null) { st.holdings[t.dataset.w].w = Math.max(0, parseFloat(t.value) || 0); st.profile = "custom"; renderProfiles(); renderTotal(); soon(true); }
-    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.max(S.MU_MIN * 100, v); st.profile = "custom"; renderProfiles(); soon(true); } }
+    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.min(S.MU_MAX * 100, Math.max(S.MU_MIN * 100, v)); st.profile = "custom"; renderProfiles(); soon(true); } }
   });
   $("holdings").addEventListener("click", (e) => {
     const d = e.target.dataset;
@@ -213,7 +214,7 @@
     renderTab();
   }
   function pills(id, key) {
-    $(id).addEventListener("click", (e) => { const y = e.target.dataset.y; if (!y) return; st[key] = +y; save(); markPills(); renderTab(true); });
+    $(id).addEventListener("click", (e) => { const y = e.target.dataset.y; if (!y) return; st[key] = +y; save(); markPills(); if (key === "years") simDirty = true; renderTab(true); });
   }
   function markPills() {
     document.querySelectorAll("#horizonPills button").forEach((b) => { const on = +b.dataset.y === st.years; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
@@ -272,9 +273,9 @@
     const mine = ++simSeq;
     runSim(cfg(), (r) => {
       if (mine !== simSeq) return; // a newer request superseded this one
-      lastSim = r; simDirty = false;
       $("tab-sim").classList.remove("busy");
-      if (st.tab !== "sim" || !st.holdings.some((h) => +h.w > 0)) return;
+      if (st.tab !== "sim" || !st.holdings.some((h) => +h.w > 0)) return; // not drawn: stays dirty, redrawn on return (from cache)
+      lastSim = r; simDirty = false;
       $("heroValue").textContent = usd(r.median);
       const gain = r.median - r.invested, vsSp = r.median - r.benchMedian;
       $("heroDelta").innerHTML = `<span class="${gain >= 0 ? "up" : "down"}">${gain >= 0 ? "▲" : "▼"} ${usd(Math.abs(gain))} vs ${usd(r.invested)} invested</span> <span class="muted">·</span> <span class="vs">${vsSp >= 0 ? "+" : "−"}${usd(Math.abs(vsSp)).replace("−", "")} vs 100% S&amp;P 500</span> <span class="muted">in ${st.years} years</span><br><span class="muted small">Risk: ${pct(r.vol)} volatility for your portfolio vs ${pct(r.spVol)} for the S&amp;P 500 alone.</span>`;
@@ -308,6 +309,7 @@
     const a = Math.PI + lv.pos * Math.PI;
     s += `<line x1="${cx}" y1="${cy}" x2="${cx + (R - 22) * Math.cos(a)}" y2="${cy + (R - 22) * Math.sin(a)}" stroke="${COL.ink}" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="7" fill="${COL.ink}"/>`;
     $("gauge").innerHTML = s;
+    $("gauge").setAttribute("aria-label", "Risk level " + lv.cls + " of 7, " + lv.label + ", volatility " + pct(vol) + " per year");
     $("riskLabel").textContent = lv.cls + "/7 · " + lv.label; $("riskLabel").style.color = cols[lv.idx];
     $("riskVol").textContent = "Volatility " + pct(vol) + " per year · EU risk scale (SRRI)";
   }
@@ -406,7 +408,8 @@
         show(Math.max(0, Math.min(n - 1, i0 + (e.key === "ArrowRight" ? step : -step))));
       };
       svg.onblur = () => svg.onpointerleave();
-      svg.onpointerleave = () => { svg._i = null; tip.hidden = true; const c = svg.querySelector("#cr" + svg.id); if (c) c.setAttribute("visibility", "hidden"); };
+      if (!svg._outside) { svg._outside = true; document.addEventListener("pointerdown", (e) => { if (!svg.contains(e.target) && svg.onpointerleave) svg.onpointerleave(); }); }
+      svg.onpointerleave = (e) => { if (e && e.pointerType === "touch") return; svg._i = null; tip.hidden = true; const c = svg.querySelector("#cr" + svg.id); if (c) c.setAttribute("visibility", "hidden"); };
     };
     svg._draw = draw; draw();
     if (!svg._ro) { let rf = 0; svg._ro = new ResizeObserver(() => { cancelAnimationFrame(rf); rf = requestAnimationFrame(() => svg._draw && svg._draw()); }); svg._ro.observe(svg); }

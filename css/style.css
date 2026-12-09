@@ -59,6 +59,7 @@ button{cursor:pointer}
 .q{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--mu);font-size:12px;line-height:1;padding:0;flex:none}
 .q:hover{color:var(--ink);border-color:var(--mu)}
 .side .sticky{position:sticky;top:84px}
+#side{scroll-margin-top:96px}
 @media(max-width:980px){.side .sticky{position:static}}
 .row{display:flex;align-items:center;gap:8px}.between{justify-content:space-between}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
