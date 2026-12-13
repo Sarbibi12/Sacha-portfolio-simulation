@@ -22,7 +22,7 @@
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=20261209">
+<link rel="stylesheet" href="css/style.css?v=20261213">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Sacha Soulat Simulator","url":"https://sacha-soulat-simulator.netlify.app/","description":"Educational portfolio simulator: Monte Carlo projection, backtest against the S&P 500 and replay of past crises.","applicationCategory":"EducationalApplication","operatingSystem":"Any","isAccessibleForFree":true,"inLanguage":"en","author":{"@type":"Person","name":"Sacha Soulat"}}</script>
 </head>
 <body>
@@ -53,7 +53,7 @@
       </div>
       <div class="fig" id="simFig"><svg id="simChart" role="img" aria-label="Monte Carlo projection chart" tabindex="0"></svg><div class="tip" id="simTip" hidden></div></div>
       <div class="legend">
-        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw sp"></i>100% S&amp;P 500 (median)</span><span><i class="sw inv"></i>Money invested</span>
+        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw inv"></i>Money invested</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button>
       </div>
 
       <div class="grid2">
@@ -76,7 +76,7 @@
       <p class="delta" id="btDelta">&nbsp;</p>
       <div class="pills" id="btPills" role="group" aria-label="Backtest period"><button data-y="1" aria-pressed="false">1Y</button><button data-y="3" aria-pressed="false">3Y</button><button data-y="5" aria-pressed="false">5Y</button><button data-y="10" aria-pressed="false">10Y</button><button data-y="20" class="on" aria-pressed="true">20Y</button></div>
       <div class="fig" id="btFig"><svg id="btChart" role="img" aria-label="Backtest chart" tabindex="0"></svg><div class="tip" id="btTip" hidden></div></div>
-      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span><span><i class="sw inv"></i>Money invested</span></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw inv"></i>Money invested</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button></div>
       <div class="card"><h3>Portfolio vs S&amp;P 500</h3><div class="scroll"><table class="tbl" id="btTable"></table></div><p class="note" id="btNote"></p></div>
     </div>
 
@@ -86,7 +86,7 @@
       <h2 class="h1">Past crises, replayed</h2>
       <div class="crisisGrid" id="crisisGrid"></div>
       <div class="fig small" id="crFig"><svg id="crChart" role="img" aria-label="Crisis chart" tabindex="0"></svg><div class="tip" id="crTip" hidden></div></div>
-      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button></div>
       <p class="note" id="crNote"></p>
     </div>
 
@@ -118,8 +118,10 @@
         <li><b>Average vs median.</b> "Median growth" is the yearly growth of the middle scenario; "average return" adds half the variance, which is why it is higher.</li>
         <li><b>Risk level.</b> The gauge uses the European SRRI scale (1 to 7) from the portfolio's yearly volatility: 1 below 0.5%, 2 up to 2%, 3 up to 5%, 4 up to 10%, 5 up to 15%, 6 up to 25%, 7 above.</li>
         <li><b>Bad year.</b> The average loss over the worst 5% of simulated first years (expected shortfall, or CVaR 95%). It replaces the 95% Value at Risk, which ignores how deep the worst cases go.</li>
-        <li><b>Benchmark.</b> The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
+        <li><b>Benchmark.</b> Hidden by default: click "Compare with S&amp;P 500" under any chart to show it. The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
         <li><b>Sharpe ratio.</b> (average return − risk-free rate) ÷ volatility. The risk-free rate is the latest 10-year Treasury yield in the data.</li>
+        <li><b>Saved portfolios.</b> Their performance uses the same engine as the backtest on real monthly data (no contributions, after fees). "Since saved" uses daily closing prices refreshed automatically every night by a robot (Twelve Data, dividends included; US Treasuries rebuilt from the FRED 10-year yield): it is the buy-and-hold value from the last close before the save day, after fees. Non-US assets use their US-listed ETF or ADR, or their local listing (Stooq) converted to dollars with the ECB daily rate, so currency moves are included. The German Bund is rebuilt from the ECB euro-area 10-year yield. Assets without a daily price are left out and the covered share is shown.</li>
+        <li><b>Automatic updates.</b> Every night the robot also rebuilds the monthly history from its sources when a new month is published, re-runs the model checks and republishes the site. Nobody has to update anything by hand.</li>
         <li><b>Profiles.</b> Illustrative allocations: Conservative 25% stocks / 60% bonds / 15% gold, Balanced 55/35/10, Growth 80/10/10. They are not recommendations.</li>
       </ul>
       <h3>Limits</h3>
@@ -135,11 +137,22 @@
 
   <!-- HOLDINGS (right column) -->
   <aside class="side" id="side" aria-label="Portfolio and settings">
-    <div class="card sticky">
-      <div class="row between"><h2>Portfolio</h2><span class="row"><span class="muted small" id="wTotal" aria-live="polite"></span><button type="button" class="chipBtn" id="normBtn" hidden>Make 100%</button></span></div>
+   <div class="sticky">
+    <div class="card">
+      <div class="row between"><h2>Portfolio</h2><span class="row"><span class="muted small" id="curName"></span><button type="button" class="chipBtn" id="quickSave">Save</button></span></div>
       <div class="chips" id="profiles"></div>
+      <div class="alloc" id="alloc">
+        <div class="allocBar" id="allocBar" aria-hidden="true"></div>
+        <div class="row between allocRow"><span class="small" id="wTotal" aria-live="polite"></span><span class="row"><button type="button" class="chipBtn" id="eqBtn">Split equally</button><button type="button" class="chipBtn" id="normBtn" hidden>Make 100%</button></span></div>
+      </div>
       <ul class="holdings" id="holdings"></ul>
-      <label class="add"><span class="sr">Add an asset</span><select id="addSel"></select></label>
+      <div class="picker" id="picker">
+        <label for="pickQ" class="sr">Add an asset: search by name, ticker or sector</label>
+        <input id="pickQ" type="search" role="combobox" aria-expanded="false" aria-controls="pickList" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="+ Add an asset: name, ticker, sector…">
+        <ul id="pickList" class="pickList" role="listbox" aria-label="Matching assets" hidden></ul>
+        <p class="sr" id="pickLive" aria-live="polite"></p>
+      </div>
+      <div class="chips quick" id="quickAdd" aria-label="Popular assets"></div>
 
       <h2 class="mt">Settings</h2>
       <div class="form">
@@ -153,6 +166,25 @@
         <button type="button" class="linkBtn" id="resetBtn">Reset to defaults</button>
       </div>
     </div>
+
+    <div class="card mt" id="myCard">
+      <div class="row between"><h2>My portfolios</h2><span class="muted small" id="myCount"></span></div>
+      <p class="muted small first">Saved on this device only (no account). Export them, or share a link, to use them elsewhere.</p>
+      <form class="saveRow" id="saveForm">
+        <label for="saveName" class="sr">Portfolio name</label>
+        <input id="saveName" type="text" maxlength="40" placeholder="Name this portfolio" autocomplete="off">
+        <button type="submit" class="primary">Save</button>
+      </form>
+      <ul class="saved" id="savedList"></ul>
+      <div class="row wrap myTools">
+        <button type="button" class="chipBtn" id="shareBtn">Share current portfolio</button>
+        <button type="button" class="chipBtn" id="exportBtn">Export all</button>
+        <button type="button" class="chipBtn" id="importBtn">Import</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+      </div>
+      <input class="shareOut" id="shareOut" type="text" readonly aria-label="Share link" hidden>
+    </div>
+   </div>
   </aside>
 </main>
 
@@ -163,11 +195,13 @@
 
 <footer class="foot">Built by Sacha Soulat with AI assistance for the Co-Intelligence: AI Literacy course · Educational simulation, not investment advice · Past performance does not guarantee future results · Data: Shiller / datahub.io, World Bank, Federal Reserve</footer>
 
+<div class="toast" id="toast"><span id="toastMsg" role="status" aria-live="polite"></span><button type="button" id="toastAct" hidden></button></div>
+
 <dialog class="dbox" id="dlg" aria-labelledby="dlgT"><h3 id="dlgT"></h3><p id="dlgB"></p><button id="dlgX" type="button">Got it</button></dialog>
 
-<script src="js/data.js?v=20261209" defer></script>
-<script src="js/assets.js?v=20261209" defer></script>
-<script src="js/model.js?v=20261209" defer></script>
-<script src="js/app.js?v=20261209" defer></script>
+<script src="js/data.js?v=20261213" defer></script>
+<script src="js/assets.js?v=20261213" defer></script>
+<script src="js/model.js?v=20261213" defer></script>
+<script src="js/app.js?v=20261213" defer></script>
 </body>
 </html>

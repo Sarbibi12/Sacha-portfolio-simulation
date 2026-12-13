@@ -19,29 +19,37 @@
 
   // ---------- state ----------
   const TABS = ["sim", "bt", "cr", "as", "me"];
-  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 0, fat: true, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
+  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 0, fat: true, sp: false, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
   function profileHoldings(p) { const w = S.PROFILES[p].w; return Object.keys(w).map((id) => ({ id, w: w[id] })); }
   // Saved state is untrusted (it can be stale or edited): copy only known keys, with checked types and ranges
   const num = (x, lo, hi, d) => { x = Number(x); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
   const oneOf = (x, list, d) => (list.includes(x) ? x : d);
+  // Portfolio fields only (no tab or chart choices): used by saved portfolios, share links and file import
+  const PKEYS = ["holdings", "profile", "cap", "mon", "fee", "win", "fat"];
+  function cleanPortfolio(s) {
+    if (!s || typeof s !== "object" || !Array.isArray(s.holdings)) return null;
+    const seen = new Set();
+    const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id) && !seen.has(h.id) && seen.add(h.id)).slice(0, S.LIB.length).map((h) => {
+      const o = { id: h.id, w: num(h.w, 0, 1000, 0) };
+      if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, S.MU_MAX * 100, 0);
+      if (h.vol != null && isFinite(+h.vol)) o.vol = num(h.vol, 0, S.VOL_MAX * 100, 0);
+      return o;
+    });
+    if (!hs.length) return null;
+    return { holdings: hs, profile: oneOf(s.profile, Object.keys(S.PROFILES).concat("custom"), "custom"),
+      cap: num(s.cap, 0, 1e12, DEF.cap), mon: num(s.mon, 0, 1e9, DEF.mon), fee: num(s.fee, 0, 10, DEF.fee),
+      win: oneOf(+s.win, [0, 5, 10, 20], DEF.win), fat: typeof s.fat === "boolean" ? s.fat : DEF.fat };
+  }
   function load() {
     const d = JSON.parse(JSON.stringify(DEF));
     try {
       const s = JSON.parse(localStorage.getItem("sss-v2"));
-      if (!s || typeof s !== "object" || !Array.isArray(s.holdings)) return d;
-      const seen = new Set();
-      const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id) && !seen.has(h.id) && seen.add(h.id)).slice(0, S.LIB.length).map((h) => {
-        const o = { id: h.id, w: num(h.w, 0, 1000, 0) };
-        if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, S.MU_MAX * 100, 0);
-        if (h.vol != null && isFinite(+h.vol)) o.vol = num(h.vol, 0, S.VOL_MAX * 100, 0);
-        return o;
-      });
-      if (!hs.length) return d;
-      return { holdings: hs, profile: oneOf(s.profile, Object.keys(S.PROFILES).concat("custom"), "custom"),
-        cap: num(s.cap, 0, 1e12, DEF.cap), mon: num(s.mon, 0, 1e9, DEF.mon), fee: num(s.fee, 0, 10, DEF.fee),
-        win: oneOf(+s.win, [0, 5, 10, 20], DEF.win), fat: typeof s.fat === "boolean" ? s.fat : DEF.fat,
+      const p = cleanPortfolio(s);
+      if (!p) return d;
+      return Object.assign(p, {
         years: oneOf(+s.years, [5, 10, 20, 30], DEF.years), bt: oneOf(+s.bt, [1, 3, 5, 10, 20], DEF.bt),
-        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab) };
+        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab), sp: s.sp === true,
+        name: typeof s.name === "string" ? s.name.slice(0, 40) : "" });
     } catch (e) { return d; }
   }
   let st = load();
@@ -106,7 +114,7 @@
   let asTimer = null;
   $("asQ").addEventListener("input", () => { clearTimeout(asTimer); asTimer = setTimeout(renderAssets, 120); });
   $("asCats").addEventListener("click", (e) => { const c = e.target.dataset.cat; if (c) { asCat = c; renderAssets(); } });
-  $("asList").addEventListener("click", (e) => { const id = e.target.dataset.add; if (id && lib(id)) { st.holdings.push({ id, w: 10 }); st.profile = "custom"; renderProfiles(); renderHoldings(); soon(true); renderAssets(); } });
+  $("asList").addEventListener("click", (e) => { const id = e.target.dataset.add; if (id && addAsset(id)) { renderAssets(); const nb = $("asList").querySelector(".addBtn:not([disabled])"); (nb || $("asQ")).focus({ preventScroll: true }); } });
 
   // ---------- holdings panel ----------
   let editing = null;
@@ -122,19 +130,33 @@
     st.profile = p; editing = null; changed();
   });
   function histStats() { return S.factorStats(H, st.win); }
+  const total = () => st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
   function renderTotal() {
-    const tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
-    const off = tot > 0 && Math.abs(tot - 100) > 0.05;
-    $("wTotal").textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (off ? " · scaled to 100%" : "");
-    $("wTotal").classList.toggle("warn", off); $("normBtn").hidden = !off;
-    renderMobileBar();
+    const tot = total();
+    const off = tot > 0 && Math.abs(tot - 100) > 0.05, left = Math.round((100 - tot) * 10) / 10;
+    const t = $("wTotal");
+    t.textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (tot <= 0 ? " · 100% left" : !off ? " ✓" : left > 0 ? " · " + left + "% left" : " · " + -left + "% over");
+    t.classList.toggle("warn", off || tot <= 0); t.classList.toggle("ok", !off && tot > 0); $("alloc").classList.toggle("over", tot > 100.05);
+    t.title = off ? "The simulation scales weights to 100%. Click Make 100% to fix the numbers." : "";
+    $("normBtn").hidden = !off; $("eqBtn").hidden = st.holdings.length < 2;
+    // Allocation bar: one segment per asset, coloured by category; the grey rest shows what is still unallocated
+    const scale = Math.max(100, tot);
+    $("allocBar").innerHTML = st.holdings.filter((h) => +h.w > 0).map((h) => { const a = lib(h.id);
+      return `<i style="width:${((+h.w / scale) * 100).toFixed(2)}%;background:${CLS_COL[a.cls] || "#888"}" title="${esc(a.name)} ${+h.w}%"></i>`; }).join("");
+    renderMobileBar(); renderCurName();
   }
   $("normBtn").onclick = () => {
-    const tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0); if (!(tot > 0)) return;
+    const tot = total(); if (!(tot > 0)) return;
     st.holdings.forEach((h) => (h.w = Math.round(((+h.w || 0) / tot) * 1000) / 10));
     // rounding can leave 99.9 or 100.1: give the difference to the largest weight
     const big = st.holdings.reduce((a, h) => (h.w > a.w ? h : a), st.holdings[0]);
     big.w = Math.round((big.w + 100 - st.holdings.reduce((s, h) => s + h.w, 0)) * 10) / 10;
+    st.profile = "custom"; changed();
+  };
+  $("eqBtn").onclick = () => {
+    const n = st.holdings.length; if (!n) return;
+    const base = Math.floor(1000 / n), extra = 1000 - base * n; // in tenths of a percent: the first "extra" assets get 0.1 more
+    st.holdings.forEach((h, i) => (h.w = (base + (i < extra ? 1 : 0)) / 10));
     st.profile = "custom"; changed();
   };
   function renderMobileBar() {
@@ -159,17 +181,15 @@
       return `<li><span class="badge" style="background:${col}">${esc(tick)}</span>
         <div><div class="hn" title="${esc(a.name)}">${esc(a.name)}</div>
         <div class="hm"><span class="tag ${hist ? "hist" : "est"}">${hist ? "History" : "Estimate"}</span><span class="${mu >= 0 ? "up" : "down"}">${mu >= 0 ? "▲" : "▼"} ${pct(mu)}</span><span>vol ${pct(vol, 0)}</span>${a.ccy !== "USD" ? `<span>${esc(a.ccy)}</span>` : ""}<button class="edit" data-ed="${i}">${editing === i ? "Close" : "Edit"}</button><button class="info" data-inf="${esc(a.id)}">Info</button></div></div>
-        <input class="wIn" type="number" min="0" max="100" step="1" aria-label="Weight of ${esc(a.name)} in %" data-w="${i}" value="${Number(h.w) || 0}">
+        <span class="wWrap"><input class="wIn" type="number" min="0" max="100" step="0.1" aria-label="Weight of ${esc(a.name)} in %" data-w="${i}" value="${Number(h.w) || 0}"><i aria-hidden="true">%</i></span>
         <button class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">×</button>${ed}</li>`;
     }).join("") || `<li><span></span><span class="muted">Add an asset to start.</span></li>`;
-    const have = new Set(st.holdings.map((h) => h.id)), groups = {};
-    S.LIB.forEach((a) => { if (!have.has(a.id)) (groups[a.cls] = groups[a.cls] || []).push(a); });
-    $("addSel").innerHTML = `<option value="">+ Add an asset…</option>` + S.CLASS_ORDER.filter((g) => groups[g]).map((g) => `<optgroup label="${esc(g)}">${groups[g].map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</optgroup>`).join("");
+    renderPicker();
   }
   $("holdings").addEventListener("input", (e) => {
     const t = e.target;
     if (t.dataset.w != null) { st.holdings[t.dataset.w].w = Math.max(0, parseFloat(t.value) || 0); st.profile = "custom"; renderProfiles(); renderTotal(); soon(true); }
-    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.min(S.MU_MAX * 100, Math.max(S.MU_MIN * 100, v)); st.profile = "custom"; renderProfiles(); soon(true); } }
+    if (t.dataset.e) { const v = parseFloat(t.value); if (!isNaN(v)) { st.holdings[t.dataset.i][t.dataset.e] = t.dataset.e === "vol" ? Math.min(S.VOL_MAX * 100, Math.max(0, v)) : Math.min(S.MU_MAX * 100, Math.max(S.MU_MIN * 100, v)); st.profile = "custom"; renderProfiles(); renderCurName(); soon(true); } }
   });
   $("holdings").addEventListener("click", (e) => {
     const d = e.target.dataset;
@@ -178,16 +198,279 @@
     if (d.inf) showAsset(d.inf);
     if (d.reset != null) { delete st.holdings[d.reset].mu; delete st.holdings[d.reset].vol; editing = null; changed(); }
   });
-  $("addSel").onchange = (e) => { if (!e.target.value) return; st.holdings.push({ id: e.target.value, w: 10 }); st.profile = "custom"; changed(); };
+
+  // ---------- asset picker (search with suggestions, replaces the long drop-down list) ----------
+  // New asset weight: whatever is left to reach 100%, or 10% if the portfolio is already full (then "Make 100%" appears)
+  function addAsset(id) {
+    if (!lib(id) || st.holdings.some((h) => h.id === id)) return false;
+    const left = Math.round((100 - total()) * 10) / 10;
+    st.holdings.push({ id, w: left >= 1 ? left : 10 }); st.profile = "custom"; changed();
+    toast(lib(id).name + " added at " + (left >= 1 ? left : 10) + "%");
+    return true;
+  }
+  const POPULAR = ["URTH", "QQQ", "EEM", "UST10", "GOLD", "BTC", "AAPL", "NVDA"];
+  const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // Rank: exact ticker, then name/ticker starting with the query, then any word starting with it, then anywhere (also in the description)
+  function search(q) {
+    const have = new Set(st.holdings.map((h) => h.id)), words = norm(q).split(/\s+/).filter(Boolean);
+    const pool = S.LIB.filter((a) => !have.has(a.id));
+    if (!words.length) return POPULAR.map(lib).filter((a) => a && !have.has(a.id));
+    const score = (a) => {
+      const name = norm(a.name), tick = norm(a.ticker + " " + a.id), cls = norm(a.cls), all = name + " " + tick + " " + cls + " " + norm(a.desc);
+      if (!words.every((w) => all.includes(w))) return -1;
+      const w = words[0]; let s = 0;
+      if (tick.split(/[\s/.]+/).includes(w)) s += 100;
+      if (name.startsWith(w)) s += 60; else if ((" " + name).includes(" " + w)) s += 40; else if (name.includes(w)) s += 5;
+      if (tick.startsWith(w)) s += 30;
+      if ((" " + cls).includes(" " + w)) s += 35; else if (cls.includes(w)) s += 5;
+      return s + (a.mcap ? Math.min(5, a.mcap / 1000) : 0);
+    };
+    return pool.map((a) => [a, score(a)]).filter((x) => x[1] >= 0).sort((x, y) => y[1] - x[1]).slice(0, 8).map((x) => x[0]);
+  }
+  let pickRes = [], pickAt = -1;
+  const tagOf = (a) => `<span class="tag ${a.hist ? "hist" : "est"}" title="${a.hist ? "Based on real past prices" : "Based on assumed return and volatility (editable)"}">${a.hist ? "History" : "Estimate"}</span>`;
+  function badgeOf(a) { return `<span class="badge sm" style="background:${CLS_COL[a.cls] || "#888"}">${esc(String(a.ticker || a.id).replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase())}</span>`; }
+  function renderPicker() {
+    const have = new Set(st.holdings.map((h) => h.id));
+    $("quickAdd").innerHTML = POPULAR.filter((id) => lib(id) && !have.has(id)).slice(0, 4).map((id) => `<button type="button" data-quick="${esc(id)}">+ ${esc(lib(id).name)}</button>`).join("") + `<button type="button" class="ghost" id="browseBtn">Browse all ${S.LIB.length}</button>`;
+    if (!$("pickList").hidden) drawPick();
+  }
+  function drawPick() {
+    const q = $("pickQ").value.trim(); pickRes = search(q);
+    if (pickAt >= pickRes.length) pickAt = pickRes.length - 1;
+    const head = q ? "" : `<li class="pickHead" role="presentation">Popular choices · History = real past prices, Estimate = assumed figures</li>`;
+    $("pickList").innerHTML = head + (pickRes.map((a, i) => `<li role="option" id="pk-${i}" data-pick="${esc(a.id)}" aria-selected="${i === pickAt}" class="${i === pickAt ? "on" : ""}">${badgeOf(a)}<span class="pkTxt"><b>${esc(a.name)}</b><span class="muted small">${esc(a.ticker)} · ${esc(a.cls)}</span></span>${tagOf(a)}</li>`).join("") ||
+      `<li class="pickHead" role="presentation">No asset matches “${esc(q)}”. Try a ticker (NVDA), a sector (energy) or a theme (crypto).</li>`);
+    if (pickAt >= 0) $("pickQ").setAttribute("aria-activedescendant", "pk-" + pickAt); else $("pickQ").removeAttribute("aria-activedescendant");
+    $("pickLive").textContent = q ? (pickRes.length ? pickRes.length + " result" + (pickRes.length === 1 ? "" : "s") : "No asset matches") : "";
+    const on = $("pickList").querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function openPick(open) { $("pickList").hidden = !open; $("pickQ").setAttribute("aria-expanded", open); if (open) drawPick(); else pickAt = -1; }
+  $("pickQ").addEventListener("focus", () => { openPick(true);
+    if (matchMedia("(min-width:981px)").matches) requestAnimationFrame(() => $("pickList").scrollIntoView({ block: "nearest" })); });
+  $("pickQ").addEventListener("input", () => { pickAt = $("pickQ").value.trim() ? 0 : -1; openPick(true); });
+  $("pickQ").addEventListener("keydown", (e) => {
+    const n = pickRes.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); if ($("pickList").hidden) openPick(true); pickAt = n ? (pickAt + 1) % n : -1; drawPick(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); pickAt = n ? (pickAt <= 0 ? n - 1 : pickAt - 1) : -1; drawPick(); }
+    else if (e.key === "Enter") { e.preventDefault(); const a = pickRes[pickAt >= 0 ? pickAt : 0]; if (a && ($("pickQ").value.trim() || pickAt >= 0)) pickOne(a); }
+    else if (e.key === "Escape") { if (!$("pickList").hidden) { e.preventDefault(); openPick(false); } }
+  });
+  function pickOne(a) { if (!a) return; addAsset(a.id); $("pickQ").value = ""; pickAt = -1; $("pickQ").focus(); openPick(true); }
+  $("pickList").addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the search box
+  $("pickList").addEventListener("click", (e) => { const li = e.target.closest("[data-pick]"); if (li) pickOne(lib(li.dataset.pick)); });
+  document.addEventListener("pointerdown", (e) => { if (!$("picker").contains(e.target)) openPick(false); });
+  $("pickQ").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("pickQ")) openPick(false); }, 0));
+  $("quickAdd").addEventListener("click", (e) => {
+    if (e.target.id === "browseBtn") return browseAll();
+    const id = e.target.dataset.quick; if (!id) return;
+    addAsset(id); const nb = $("quickAdd").querySelector("button"); if (nb) nb.focus(); // focus the next chip, not lost on <body>
+  });
+  const browseAll = () => { goTab("as"); $("tab-as").scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("asQ").focus({ preventScroll: true }), 300); };
+
+  // ---------- my portfolios: saved in this browser (localStorage), plus share link and file export/import ----------
+  const MYKEY = "sss-portfolios-v1", MYMAX = 50;
+  const snap = (p) => JSON.stringify(PKEYS.map((k) => p[k]));
+  function readMy() {
+    try { const a = JSON.parse(localStorage.getItem(MYKEY)); if (!Array.isArray(a)) return [];
+      return a.map((x) => { const p = x && cleanPortfolio(x); return p && typeof x.name === "string" && x.name.trim() ? Object.assign(p, { name: x.name.trim().slice(0, 40), saved: typeof x.saved === "string" ? x.saved : "" }) : null; }).filter(Boolean).slice(0, MYMAX);
+    } catch (e) { return []; }
+  }
+  let my = readMy();
+  function writeMy() { try { localStorage.setItem(MYKEY, JSON.stringify(my)); return true; } catch (e) { toast("Could not save: this browser blocks local storage (private mode?)."); return false; } }
+  const pick = (o) => { const r = {}; PKEYS.forEach((k) => (r[k] = JSON.parse(JSON.stringify(o[k])))); return r; };
+  const short = (n) => (n.length > 24 ? n.slice(0, 22) + "…" : n);
+  const fmtDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
+  function summary(p) { const n = p.holdings.length; return n + " asset" + (n === 1 ? "" : "s") + " · " + usdK(p.cap) + (p.mon ? " + " + usdK(p.mon) + "/mo" : ""); }
+  let curState = "";
+  function renderCurName() {
+    const m = st.name && my.find((x) => x.name === st.name), edited = m && snap(m) !== snap(st);
+    $("curName").textContent = m ? m.name + (edited ? " · edited" : "") : "";
+    $("quickSave").textContent = edited ? "Save changes" : "Save";
+    $("quickSave").hidden = !!m && !edited;
+    const k = (m ? m.name : "") + (edited ? 1 : 0); if (k !== curState) { curState = k; if ($("savedList").children.length) renderMyList(); }
+  }
+  $("quickSave").onclick = () => {
+    const m = st.name && my.find((x) => x.name === st.name);
+    if (m) return $("saveForm").requestSubmit();
+    $("myCard").scrollIntoView({ behavior: "smooth", block: "nearest" }); $("saveName").focus({ preventScroll: true });
+  };
+  function renderMy() { renderMyList(); renderCurName(); }
+  function renderMyList() {
+    $("myCount").textContent = my.length ? my.length + " saved" : "";
+    $("savedList").innerHTML = my.map((p, i) => { const cur = p.name === st.name, same = cur && snap(p) === snap(st);
+      return `<li><button type="button" class="svName" data-perf="${i}" aria-expanded="${perfOpen === p.name}"><b>${esc(p.name)}</b><span class="muted small">${cur ? `<span class="cur">${same ? "Open now" : "Open, edited"}</span> · ` : ""}${esc(summary(p))}${fmtDate(p.saved) ? " · " + esc(fmtDate(p.saved)) : ""} · <span class="perfLink">${perfOpen === p.name ? "Hide performance ▴" : "Performance ▾"}</span></span></button>
+      ${same ? "<span></span>" : `<button type="button" class="chipBtn" data-load="${i}" aria-label="${cur ? "Revert to saved " : "Load "}${esc(p.name)}">${cur ? "Revert" : "Load"}</button>`}<button type="button" class="rm" data-del="${i}" aria-label="Delete ${esc(p.name)}">×</button>${perfOpen === p.name ? perfHtml(p) : ""}</li>`; }).join("") ||
+      `<li class="empty muted small">No saved portfolio yet. Build one above, give it a name and press Save.</li>`;
+  }
+  // Performance of a saved portfolio on real monthly data (same engine as the Backtest tab, no contributions):
+  // the past 1, 5 and 20 years, and the months completed since it was saved (data ends at H.meta.end)
+  let perfOpen = null;
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monName = (m) => MON[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
+  const nextMonth = (m) => { let y = +m.slice(0, 4), mo = +m.slice(5, 7) + 1; if (mo > 12) { y++; mo = 1; } return y + "-" + (mo < 10 ? "0" : "") + mo; };
+  // Daily prices (public/data/prices.json, refreshed every night by the price robot): buy-and-hold value since the save date.
+  // Start price = last close BEFORE the save day; assets without daily prices are left out and the covered share is shown.
+  let PR = null, prLoading = false;
+  function loadPrices() {
+    if (PR || prLoading) return; prLoading = true;
+    fetch("data/prices.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { PR = j && j.assets && typeof j.assets === "object" ? j : { assets: {} }; prLoading = false;
+        if (perfOpen) { const f = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.perf : null; renderMyList();
+          if (f != null) { const nb = $("savedList").querySelector(`[data-perf="${f}"]`); if (nb) nb.focus(); } } });
+  }
+  const dayOf = (t) => Math.floor(t / 864e5);
+  function series(id) { // [[day number, close], ...] or null
+    const a = PR && PR.assets[id]; if (!a || !Array.isArray(a.c) || !Array.isArray(a.d) || isNaN(Date.parse(a.s))) return null;
+    let d = dayOf(Date.parse(a.s)); const out = [[d, +a.c[0]]];
+    for (let i = 1; i < a.c.length; i++) { d += +a.d[i - 1] || 1; out.push([d, +a.c[i]]); }
+    return out.every((x) => x[1] > 0 && isFinite(x[1])) ? out : null;
+  }
+  function since(id, day0) { // growth factor of one asset from the last close before day0 to its latest close
+    const z = series(id); if (!z) return null;
+    let i = -1; for (let k = 0; k < z.length && z[k][0] < day0; k++) i = k;
+    const late = i < 0; if (late) i = 0; // saved before the stored window: start at its first day
+    return { g: z[z.length - 1][1] / z[i][1], from: z[i][0], to: z[z.length - 1][0], late };
+  }
+  const dayName = (d) => new Date(d * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  function dailyHtml(p, sd) {
+    if (!PR) { loadPrices(); return `<p class="muted">Loading daily prices…</p>`; }
+    const day0 = dayOf(Date.UTC(sd.getFullYear(), sd.getMonth(), sd.getDate()));
+    const hs = p.holdings.filter((h) => +h.w > 0), tot = hs.reduce((s, h) => s + +h.w, 0);
+    let cov = 0, sum = 0, from = Infinity, to = 0, late = false; const none = [];
+    const rs = hs.map((h) => [h, since(h.id, day0)]), newest = Math.max(0, ...rs.map((x) => (x[1] ? x[1].to : 0)));
+    rs.forEach(([h, r]) => { if (!r || r.to < newest - 5) { none.push(lib(h.id).name + (r ? " (prices out of date)" : "")); return; } // stale series: left out, and said so
+      cov += +h.w; sum += +h.w * r.g; from = Math.min(from, r.from); to = Math.max(to, r.to); late = late || r.late; });
+    if (!cov || late) return ""; // nothing priced, or saved before the stored daily window: the monthly line covers the whole period
+    if (to <= from || to < day0) return `<p><b>Since saved:</b> first result after the next market close (prices are refreshed every night).</p>`;
+    const g = (sum / cov) * Math.pow(1 - p.fee / 100, (to - from) / 365) - 1;
+    const b = st.sp ? since("SPX", day0) : null;
+    const share = Math.round((cov / tot) * 100);
+    return `<div class="sinceBox"><span class="muted">Since saved${late ? " (from " + esc(dayName(from)) + ", first stored day)" : ""}</span><b class="${g >= 0 ? "up" : "down"}">${spct(g, 2)}</b>${b ? `<span class="muted">S&amp;P 500 ${spct(b.g - 1, 2)}</span>` : ""}</div>
+      <p>Daily closing prices to ${esc(dayName(to))}, refreshed automatically every night, after fees.${share < 100 ? ` Covers ${share}% of the portfolio: no daily price yet for ${esc(none.join(", "))}.` : ""}</p>`;
+  }
+  function perfHtml(p) {
+    if (!p.holdings.some((h) => +h.w > 0)) return `<div class="svPerf"><p>All weights are 0%: nothing to measure.</p></div>`;
+    const run = (o) => S.replay(Object.assign({ hist: H, holdings: p.holdings, capital: 100, monthly: 0, fee: p.fee }, o));
+    const y1 = run({ years: 1 }), y5 = run({ years: 5 }), y20 = run({ years: 20 });
+    const cell = (lbl, r) => `<div><span class="muted">${lbl}</span><b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? `<span class="muted">S&amp;P ${spct(r.stats.bcum)}</span>` : ""}</div>`;
+    // sparkline of the last 5 years (portfolio, plus S&P 500 when the comparison is on)
+    const W = 300, Hh = 56, v = y5.port, bv = y5.bench, all = st.sp ? v.concat(bv) : v, lo = Math.min(...all), hi = Math.max(...all);
+    const path = (a) => a.map((x, i) => (i ? "L" : "M") + ((i * W) / (a.length - 1)).toFixed(1) + " " + (Hh - 4 - ((x - lo) / (hi - lo || 1)) * (Hh - 8)).toFixed(1)).join("");
+    const spark = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Value over the last 5 years: ${spct(y5.stats.cum)}">${st.sp ? `<path d="${path(bv)}" fill="none" stroke="${COL.sp}" stroke-dasharray="4 3" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : ""}<path d="${path(v)}" fill="none" stroke="${COL.green}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    // since saved: full months after the save month that are already in the data
+    // save month in the visitor's local time (the date shown next to the name), only if it is a real date
+    const sd = new Date(p.saved || ""), ok = !isNaN(sd) && sd.getFullYear() >= 1990 && sd.getFullYear() <= 2200;
+    const sm = ok ? sd.getFullYear() + "-" + String(sd.getMonth() + 1).padStart(2, "0") : null;
+    const from = sm && (nextMonth(sm) < H.rows[0][0] ? H.rows[0][0] : nextMonth(sm));
+    let since;
+    if (!sm) since = "Save date unknown.";
+    else if (from > H.meta.end) since = `Since saved, monthly data: first result once ${monName(from)} is in the data (updated automatically).`;
+    else { const r = run({ from }); since = `Since saved (${esc(monName(from))} → ${esc(monName(H.meta.end))}): <b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? ` vs S&amp;P 500 ${spct(r.stats.bcum)}` : ""}.`; }
+    const prox = y1.stats.proxies.length ? ` <b>Approximate:</b> no real price history yet for ${esc(y1.stats.proxies.join(", "))}, so their part is a statistical proxy built from their market factor.` : "";
+    const daily = sm ? dailyHtml(p, sd) : "";
+    return `<div class="svPerf">${daily}<div class="row3">${cell("Past year", y1)}${cell("5 years", y5)}${cell("20 years", y20)}</div>${spark}${daily ? "" : `<p>${since}</p>`}<p>Real monthly data to ${esc(monName(H.meta.end))}, after fees, without contributions.${prox}</p></div>`;
+  }
+
+  $("saveForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("saveName").value.trim().slice(0, 40) || (st.name || "");
+    if (!name) { $("saveName").focus(); toast("Type a name first."); return; }
+    if (!st.holdings.length) { toast("Add at least one asset before saving."); return; }
+    const p = Object.assign(pick(st), { name, saved: new Date().toISOString() });
+    const i = my.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (i < 0 && my.length >= MYMAX) { toast("You already have " + MYMAX + " saved portfolios: delete one first."); return; }
+    const old = my.slice();
+    if (i >= 0) my[i] = p; else my.unshift(p);
+    if (!writeMy()) { my = old; return; }
+    st.name = name; save(); $("saveName").value = ""; renderMy();
+    toast(i >= 0 ? "“" + short(name) + "” updated" : "“" + short(name) + "” saved in this browser");
+  });
+  function applyPortfolio(p, name) {
+    Object.assign(st, pick(p)); st.name = name || ""; editing = null;
+    syncInputs(); changed(); renderMy();
+  }
+  $("savedList").addEventListener("click", (e) => {
+    const pb = e.target.closest("[data-perf]");
+    if (pb) { const p = my[+pb.dataset.perf]; if (p) { perfOpen = perfOpen === p.name ? null : p.name; renderMyList(); const nb = $("savedList").querySelector(`[data-perf="${pb.dataset.perf}"]`); if (nb) nb.focus(); } return; }
+    const d = e.target.dataset;
+    if (d.load != null) { const p = my[+d.load]; if (p) { applyPortfolio(p, p.name); toast("“" + short(p.name) + "” loaded"); } }
+    if (d.del != null) {
+      const i = +d.del, p = my[i]; if (!p) return;
+      my.splice(i, 1); writeMy(); renderMy();
+      toast("“" + short(p.name) + "” deleted", "Undo", () => { my.splice(Math.min(i, my.length), 0, p); writeMy(); renderMy(); });
+      $("toastAct").focus({ preventScroll: true }); // keyboard users can undo right away
+    }
+  });
+  // Share link: the portfolio is packed into the address (?p=...), nothing is sent to a server
+  const b64e = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64d = (str) => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+  function shareUrl() {
+    const p = pick(st), c = { v: 1, h: p.holdings.map((h) => [h.id, h.w].concat(h.mu != null || h.vol != null ? [h.mu ?? null, h.vol ?? null] : [])), c: p.cap, m: p.mon, f: p.fee, w: p.win, t: p.fat ? 1 : 0, n: st.name || undefined };
+    return location.origin + location.pathname + "?p=" + b64e(JSON.stringify(c)) + "#simulation";
+  }
+  function fromShare(str) {
+    const c = JSON.parse(b64d(str));
+    if (!c || !Array.isArray(c.h)) return null;
+    const p = cleanPortfolio({ holdings: c.h.map((x) => Array.isArray(x) ? { id: x[0], w: x[1], mu: x[2], vol: x[3] } : null), profile: "custom", cap: c.c, mon: c.m, fee: c.f, win: c.w, fat: c.t == null ? undefined : c.t === 1 });
+    return p && { p, name: typeof c.n === "string" ? c.n.slice(0, 40) : "" };
+  }
+  $("shareBtn").onclick = async () => {
+    const url = shareUrl(), out = $("shareOut");
+    out.value = url; out.hidden = false;
+    try { await navigator.clipboard.writeText(url); toast("Share link copied. Anyone who opens it sees this portfolio."); }
+    catch (e) { out.focus(); out.select(); out.scrollLeft = 0; toast("Copy the link shown below the buttons."); }
+  };
+  $("exportBtn").onclick = () => {
+    const list = my.length ? my : [Object.assign(pick(st), { name: st.name || "My portfolio", saved: new Date().toISOString() })];
+    const blob = new Blob([JSON.stringify({ app: "sacha-soulat-simulator", version: 1, exported: new Date().toISOString(), portfolios: list }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "my-portfolios.json";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(list.length + " portfolio" + (list.length === 1 ? "" : "s") + " exported to my-portfolios.json");
+  };
+  $("importBtn").onclick = () => $("importFile").click();
+  $("importFile").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    if (f.size > 1e6) { toast("This file is too large to be a portfolio export."); return; }
+    try {
+      const j = JSON.parse(await f.text()), arr = Array.isArray(j) ? j : j && Array.isArray(j.portfolios) ? j.portfolios : [j];
+      let added = 0, bad = 0, same = 0, full = 0; const old = my.slice();
+      arr.forEach((x) => {
+        const p = x && cleanPortfolio(x);
+        if (!p) { bad++; return; }
+        let name = (typeof x.name === "string" && x.name.trim() ? x.name.trim() : "Imported").slice(0, 40), k = 2;
+        if (my.some((y) => y.name.toLowerCase() === name.toLowerCase() && snap(y) === snap(p))) { same++; return; } // already there: re-importing your own export adds nothing
+        while (my.some((y) => y.name.toLowerCase() === name.toLowerCase())) name = (name.replace(/ \(\d+\)$/, "").slice(0, 34) + " (" + k++ + ")");
+        if (my.length >= MYMAX) { full++; return; }
+        my.push(Object.assign(p, { name, saved: typeof x.saved === "string" ? x.saved : new Date().toISOString() })); added++;
+      });
+      if (added && !writeMy()) { my = old; return; }
+      const why = [bad && bad + " not valid", same && same + " already saved", full && full + " over the limit of " + MYMAX].filter(Boolean).join(", ");
+      renderMy(); toast((added ? added + " portfolio" + (added === 1 ? "" : "s") + " imported" : "Nothing imported") + (why ? " (" + why + ")" : "") + ".");
+    } catch (err) { toast("Could not read this file: it is not a portfolio export."); }
+  };
+
+  // ---------- toast (short confirmation, with an optional Undo) ----------
+  let toastT = null, toastFn = null;
+  function toast(msg, act, fn) {
+    $("toastMsg").textContent = msg; toastFn = fn || null;
+    $("toastAct").hidden = !act; $("toastAct").textContent = act || "";
+    $("toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(hideToast, act ? 8000 : 3500);
+  }
+  function hideToast() {
+    if ($("toast").matches(":hover, :focus-within")) { toastT = setTimeout(hideToast, 1500); return; } // never vanishes while being used
+    $("toast").classList.remove("show"); $("toastMsg").textContent = ""; $("toastAct").hidden = true; toastFn = null;
+  }
+  $("toastAct").onclick = () => { const f = toastFn; toastFn = null; $("toast").classList.remove("show"); $("toastAct").hidden = true; if (f) f(); };
 
   // ---------- settings ----------
-  const bind = (id, key, parse) => { const el = $(id); el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => { st[key] = parse(el); renderMobileBar(); soon(key !== "win"); }); };
+  const bind = (id, key, parse) => { const el = $(id); el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => { st[key] = parse(el); renderMobileBar(); renderCurName(); soon(key !== "win"); }); };
   bind("cap", "cap", (el) => Math.max(0, parseFloat(el.value) || 0));
   bind("mon", "mon", (el) => Math.max(0, parseFloat(el.value) || 0));
   bind("fee", "fee", (el) => Math.max(0, parseFloat(el.value) || 0));
   bind("win", "win", (el) => oneOf(+el.value, [0, 5, 10, 20], DEF.win));
   bind("fat", "fat", (el) => el.checked);
-  $("resetBtn").onclick = () => { const tab = st.tab; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; editing = null; syncInputs(); markPills(); changed(); };
+  $("resetBtn").onclick = () => { const tab = st.tab; const sp = st.sp; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; st.sp = sp; st.name = ""; editing = null; syncInputs(); markPills(); changed(); };
   function syncInputs() { $("cap").value = st.cap; $("mon").value = st.mon; $("fee").value = st.fee; $("win").value = st.win; $("fat").checked = st.fat; }
 
   // ---------- tabs & pills ----------
@@ -222,9 +505,13 @@
   }
   pills("horizonPills", "years"); pills("btPills", "bt");
 
+  // S&P 500 comparison: hidden by default, shown by clicking "Compare with S&P 500" under any chart
+  function markSp() { document.querySelectorAll("[data-sp]").forEach((b) => b.setAttribute("aria-pressed", st.sp)); }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-sp]"); if (!b) return; st.sp = !st.sp; save(); markSp(); lastSim = null; renderTab(true); if (perfOpen) renderMyList(); });
+
   // ---------- run ----------
   let timer = null, simDirty = true;
-  function changed() { renderProfiles(); renderHoldings(); soon(); }
+  function changed() { renderProfiles(); renderHoldings(); soon(); renderMy(); $("shareOut").hidden = true; }
   function soon(keepHoldings) { save(); simDirty = true; if (!keepHoldings) renderHoldings(); clearTimeout(timer); timer = setTimeout(() => renderTab(true), 180); }
   function cfg() { return { holdings: st.holdings.map((h) => Object.assign({}, h)), capital: st.cap, monthly: st.mon, fee: st.fee, window: st.win, fatTails: st.fat, years: st.years, paths: st.holdings.length > 25 ? 500 : 1000, seed: 20261209 }; }
   // Simulation runs in a Web Worker (the page stays responsive); results are cached per settings, so switching back is instant.
@@ -278,13 +565,13 @@
       lastSim = r; simDirty = false;
       $("heroValue").textContent = usd(r.median);
       const gain = r.median - r.invested, vsSp = r.median - r.benchMedian;
-      $("heroDelta").innerHTML = `<span class="${gain >= 0 ? "up" : "down"}">${gain >= 0 ? "▲" : "▼"} ${usd(Math.abs(gain))} vs ${usd(r.invested)} invested</span> <span class="muted">·</span> <span class="vs">${vsSp >= 0 ? "+" : "−"}${usd(Math.abs(vsSp)).replace("−", "")} vs 100% S&amp;P 500</span> <span class="muted">in ${st.years} years</span><br><span class="muted small">Risk: ${pct(r.vol)} volatility for your portfolio vs ${pct(r.spVol)} for the S&amp;P 500 alone.</span>`;
+      $("heroDelta").innerHTML = `<span class="${gain >= 0 ? "up" : "down"}">${gain >= 0 ? "▲" : "▼"} ${usd(Math.abs(gain))} vs ${usd(r.invested)} invested</span> ${st.sp ? `<span class="muted">·</span> <span class="vs">${vsSp >= 0 ? "+" : "−"}${usd(Math.abs(vsSp)).replace("−", "")} vs 100% S&amp;P 500</span> ` : ""}<span class="muted">in ${st.years} years</span><br><span class="muted small">Risk: ${pct(r.vol)} volatility per year${st.sp ? ` for your portfolio vs ${pct(r.spVol)} for the S&amp;P 500 alone` : ""}.</span>`;
       const labels = r.bands.p50.map((_, t) => t);
       chart($("simChart"), $("simTip"), {
         x: labels, xfmt: (t) => (t % 12 === 0 ? "Y" + t / 12 : ""), xtick: (t) => t % (st.years > 10 ? 60 : 12) === 0,
         tipTitle: (t) => (t < 12 ? t + " months" : "Year " + (t / 12).toFixed(t % 12 ? 1 : 0)),
         band: [r.bands.p10, r.bands.p90],
-        lines: [{ v: r.bands.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: r.bands.bench50, c: COL.sp, dash: "5 4", n: "S&P 500 median" }, { v: r.bands.p90, c: "transparent", n: "90th pct" }, { v: r.bands.p10, c: "transparent", n: "10th pct" }, { v: r.bands.p50, c: COL.green, w: 2.5, n: "Median", main: true }]
+        lines: [{ v: r.bands.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: r.bands.bench50, c: COL.sp, dash: "5 4", n: "S&P 500 median", sp: true }, { v: r.bands.p90, c: "transparent", n: "90th pct" }, { v: r.bands.p10, c: "transparent", n: "10th pct" }, { v: r.bands.p50, c: COL.green, w: 2.5, n: "Median", main: true }]
       });
       gauge(r.vol);
       $("metrics").innerHTML = [
@@ -324,9 +611,9 @@
     chart($("btChart"), $("btTip"), {
       x: b.months, xfmt: (m) => (st.bt <= 1 ? m.slice(2) : m.slice(0, 4)), xtick: (m, i) => (st.bt <= 1 ? i % 2 === 0 : m.endsWith("-01") && (+m.slice(0, 4)) % (step / 12) === 0),
       tipTitle: (m) => m,
-      lines: [{ v: b.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: b.bench, c: COL.sp, dash: "5 4", n: "S&P 500" }, { v: b.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
+      lines: [{ v: b.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: b.bench, c: COL.sp, dash: "5 4", n: "S&P 500", sp: true }, { v: b.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
     });
-    $("btChart").setAttribute("aria-label", `Backtest ${b.months[0]} to ${b.months[n]}: portfolio ${usd(last)}, 100% S&P 500 ${usd(b.bench[n])}, money invested ${usd(inv)}.`);
+    $("btChart").setAttribute("aria-label", `Backtest ${b.months[0]} to ${b.months[n]}: portfolio ${usd(last)}${st.sp ? ", 100% S&P 500 " + usd(b.bench[n]) : ""}, money invested ${usd(inv)}.`);
     const bLast = b.bench[n], gain = (x) => (inv > 0 ? spct(x / inv - 1) : "—");
     const rows = [["Gain on money invested", gain(last), gain(bLast)], ["Total return (time-weighted)", spct(s.cum), spct(s.bcum)], ["Annual return (CAGR, time-weighted)", spct(s.cagr), spct(s.bcagr)], ["Volatility (monthly averages, understated)", pct(s.vol), pct(s.bvol)], ["Max drawdown", "−" + pct(s.mdd), "−" + pct(s.bmdd)], ["Best month", spct(s.best), spct(s.bbest)], ["Worst month", spct(s.worst), spct(s.bworst)]];
     $("btTable").innerHTML = `<thead><tr><th></th><th>Portfolio</th><th>S&amp;P 500</th></tr></thead><tbody>` + rows.map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("") + `</tbody>`;
@@ -347,7 +634,7 @@
     const cur = res.find((x) => x.c.id === st.crisis) || res[0];
     chart($("crChart"), $("crTip"), {
       x: cur.r.months, xfmt: (m) => m.slice(2), xtick: (m, i) => i % Math.max(1, Math.ceil(cur.r.months.length / 6)) === 0, tipTitle: (m) => m,
-      lines: [{ v: cur.r.bench, c: COL.sp, dash: "5 4", n: "S&P 500" }, { v: cur.r.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
+      lines: [{ v: cur.r.bench, c: COL.sp, dash: "5 4", n: "S&P 500", sp: true }, { v: cur.r.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
     });
     $("crChart").setAttribute("aria-label", `${cur.c.name}, ${cur.c.from} to ${cur.c.to}: portfolio ${spct(cur.r.stats.cum)}, S&P 500 ${spct(cur.r.stats.bcum)}.`);
     $("crNote").textContent = cur.c.note + (cur.r.stats.proxies.length ? " Approximated assets (market-wide risk only, real falls would be larger): " + cur.r.stats.proxies.join(", ") + "." : "") + " Recovery = months after the crisis until the portfolio is back to its pre-crisis value (no new contributions).";
@@ -371,6 +658,7 @@
 
   // ---------- generic chart ----------
   function chart(svg, tip, o) {
+    o = Object.assign({}, o, { lines: o.lines.filter((l) => !l.sp || st.sp) });
     const draw = () => {
       const W = svg.clientWidth, Hh = svg.clientHeight; if (!W || !Hh) return;
       const narrow = W < 520, L = narrow ? 44 : 58, R = 10, T = 10, B = 26;
@@ -417,5 +705,15 @@
 
   // ---------- start ----------
   const ht = fromHash(); if (ht) st.tab = ht;
-  syncInputs(); renderProfiles(); renderHoldings(); markPills(); showTab();
+  let shared = null;
+  try { const q = new URLSearchParams(location.search).get("p"); if (q) shared = fromShare(q) || "bad"; } catch (e) { shared = "bad"; }
+  let mine = null;
+  if (shared && shared !== "bad") { mine = Object.assign(pick(st), { name: st.name || "" }); Object.assign(st, shared.p); st.name = ""; }
+  if (shared || /[?&]p=/.test(location.search)) history.replaceState(null, "", location.pathname + location.hash); // clean address: refresh keeps your own edits
+  syncInputs(); renderProfiles(); renderHoldings(); markPills(); markSp(); showTab(); renderMy();
+  if (shared === "bad") toast("This share link is broken or incomplete: your own portfolio is shown instead.");
+  else if (shared) {
+    if (shared.name) $("saveName").value = shared.name; // ready to save under its name
+    save(); toast("Shared portfolio opened. Save it below to keep it.", "Back to mine", () => { applyPortfolio(mine, mine.name); toast("Your own portfolio is back"); });
+  }
 })();

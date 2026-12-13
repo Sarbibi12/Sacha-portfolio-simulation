@@ -14,12 +14,20 @@ Asset library: `public/js/assets.js` (descriptions, sources, estimates).
 - World Bank gold prices (via https://github.com/datasets/gold-prices)
 - Federal Reserve EUR/USD (via https://github.com/datasets/exchange-rates)
 
+## Automatic updates (no manual step)
+`.github/workflows/site.yml` runs every night at 23:30 UTC:
+1. rebuilds `public/js/data.js` from the monthly sources above (`scripts/fetch_sources.sh` + `scripts/build_data.py`);
+2. fetches about 3 years of daily closes into `public/data/prices.json` (`scripts/update_prices.mjs`, symbols in `scripts/price_symbols.json`) from free sources: Twelve Data (US stocks/ETFs, crypto), Stooq (European and Asian listings), FRED (US 10-year yield) and the ECB (euro 10-year yield, exchange rates);
+3. runs `tests/model.test.js` and `tests/prices.test.js`, commits the new data, and publishes `public/` to GitHub Pages.
+One-time setup: Settings > Pages > Source = GitHub Actions; repository secrets `TWELVE_DATA_API_KEY`, `FRED_API_KEY`, `STOOQ_API_KEY`.
+
 ## Versions
 - V1 – first prototype (single page, manual assumptions)
 - V2 – corrected model, dark design, backtest and crises
 - V2.1 – asset library of 89 assets: global indices, the 5 largest companies by market cap in each of the 11 GICS sectors (companiesmarketcap.com, 8–9 Dec 2026), descriptions and sources, multi-currency risk (this version)
 - V2.2 – audit fixes: model reliability (lot 1), speed (Web Worker), security headers and self-hosted font, accessibility and mobile, link previews and SEO
-- V3 – live data from FRED and Twelve Data through Netlify Functions (planned)
+- V2.3 – easier interface: asset search with suggestions, allocation bar, "Split equally", and "My portfolios" (save, load, delete, share link, export/import; stored in the browser only), real performance of each saved portfolio (past 1/5/20 years and since the save date, monthly data), S&P 500 comparison as an optional legend toggle
+- V3.0 – nightly price robot (GitHub Actions): daily prices for saved-portfolio performance, monthly history kept up to date automatically
 
 ## Structure
 - `public/` – the website (the only folder Netlify publishes)
