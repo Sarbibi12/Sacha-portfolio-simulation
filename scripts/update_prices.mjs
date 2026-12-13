@@ -18,6 +18,8 @@ const TD = process.env.TWELVE_DATA_API_KEY, FRED = process.env.FRED_API_KEY, STO
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, "").split("=")));
 const only = args.only ? new Set(args.only.split(",")) : null;
 const YEARS = 3, PAUSE_MS = 8000; // 8 requests a minute on the free plan
+const BUDGET_MS = 30 * 60 * 1000, t0 = Date.now(); // stop fetching after 30 min (the job allows 45): remaining assets keep their data
+let tdBlocked = false; // set when Twelve Data's daily credits are used up: no more calls tonight
 
 const today = new Date();
 const start = new Date(Date.UTC(today.getUTCFullYear() - YEARS, today.getUTCMonth(), today.getUTCDate())).toISOString().slice(0, 10);
@@ -40,9 +42,12 @@ async function getJson(url, label) {
     try {
       const res = await fetch(url, { headers: { "User-Agent": "portfolio-simulator-price-bot" } });
       const j = await res.json();
-      if (j && j.code === 429) { console.log(`  ${label}: rate limit, waiting 65 s`); await sleep(65000); continue; }
+      if (j && j.code === 429) {
+        if (/day|daily/i.test(String(j.message)) || attempt > 1) { tdBlocked = true; return { status: "error", message: "API credits used up for today" }; }
+        console.log(`  ${label}: rate limit, waiting 65 s`); await sleep(65000); continue;
+      }
       return j;
-    } catch (e) { console.log(`  ${label}: network error (${e.message}), retry ${attempt}`); await sleep(5000 * attempt); }
+    } catch (e) { console.log(`  ${label}: network error (${e.message}), retry ${attempt}`); if (attempt >= 2) return null; await sleep(5000); }
   }
   return null;
 }
@@ -58,7 +63,7 @@ async function twelve(sym) {
 }
 
 // 10-year par bond rebuilt from the daily yield: price change when the yield moves, plus the coupon earned between two days
-function parBond(c, y, n) { const k = 2 * n, i = y / 2; return i === 0 ? 1 : (c / 2) * (1 - Math.pow(1 + i, -k)) / i + Math.pow(1 + i, -k); }
+function parBond(c, y, n) { const k = 2 * n, i = y / 2; return i === 0 ? 1 + c * n : (c / 2) * (1 - Math.pow(1 + i, -k)) / i + Math.pow(1 + i, -k); }
 async function fredBond(series) {
   const u = new URL("https://api.stlouisfed.org/fred/series/observations");
   Object.entries({ series_id: series, api_key: FRED, file_type: "json", observation_start: start }).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -81,7 +86,7 @@ function bondFromYields(obs) {
 
 // ECB Data Portal, CSV (no key). Returns [["2024-01-02", value], ...]
 async function ecbSeries(key) {
-  const txt = await getText(`https://data-api.ecb.europa.eu/service/data/${key}?format=csvdata&startPeriod=${start}`, "ECB " + key);
+  const txt = await getText(`https://data-api.ecb.europa.eu/service/data/${key}?format=csvdata&detail=dataonly&startPeriod=${start}`, "ECB " + key);
   if (!txt) return { err: "no response" };
   const lines = txt.trim().split(/\r?\n/), head = lines[0].split(","), it = head.indexOf("TIME_PERIOD"), iv = head.indexOf("OBS_VALUE");
   if (it < 0 || iv < 0) return { err: "unexpected format" };
@@ -123,6 +128,15 @@ async function stooq(sym, ccy) {
   return rows.length > 20 ? { rows } : { err: "too few data points (" + rows.length + ")" };
 }
 
+// Sort by date, drop duplicate dates, and refuse series the site cannot use (gaps over 10 days, too short)
+function clean(rows) {
+  const m = new Map(); rows.forEach(([d, v]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && v > 0 && isFinite(v)) m.set(d, v); });
+  const r = [...m.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  if (r.length <= 20) return { err: "too few data points (" + r.length + ")" };
+  for (let i = 1; i < r.length; i++) { const g = (Date.parse(r[i][0]) - Date.parse(r[i - 1][0])) / 864e5; if (g > 10) return { err: "gap of " + g + " days before " + r[i][0] }; }
+  return { rows: r };
+}
+
 // Compact storage: first date, day gaps, closes
 function pack(rows) {
   const d = []; for (let i = 1; i < rows.length; i++) d.push(Math.round((Date.parse(rows[i][0]) - Date.parse(rows[i - 1][0])) / 864e5));
@@ -140,13 +154,19 @@ for (const id of Object.keys(MAP)) {
   const m = MAP[id];
   if (!ids.includes(id)) { if (prev.assets[id]) out.assets[id] = prev.assets[id]; continue; }
   let got = null, used = null; const why = [];
-  const tryOne = async (label, fn) => { if (got && !got.err) return; got = await fn(); used = label; if (got.err) why.push(label + ": " + got.err); };
+  const tryOne = async (label, fn) => { if (got && !got.err) return; got = await fn(); if (!got.err) got = clean(got.rows); used = label; if (got.err) why.push(label + ": " + got.err); };
+  if (Date.now() - t0 > BUDGET_MS) why.push("time budget reached");
+  else {
   if (m.fred) { if (FRED) await tryOne("FRED " + m.fred, () => fredBond(m.fred)); else why.push("FRED: no key"); }
-  if (m.ecb) await tryOne("ECB " + m.ecb.split("/")[0], () => ecbBond(m.ecb, m.ccy || "EUR"));
-  if (m.td) { if (TD) for (const sym of m.td) { if (got && !got.err) break; if (calls++ > 0) await sleep(PAUSE_MS); await tryOne(sym, () => twelve(sym)); } else why.push("Twelve Data: no key"); }
+  if (m.ecb) for (const key of [].concat(m.ecb)) await tryOne("ECB " + key.split(".").pop(), () => ecbBond(key, m.ccy || "EUR"));
+  if (m.td) { if (!TD) why.push("Twelve Data: no key"); else if (tdBlocked) why.push("Twelve Data: credits used up for today");
+    else for (const sym of m.td) { if ((got && !got.err) || tdBlocked) break; if (calls++ > 0) await sleep(PAUSE_MS); await tryOne(sym, () => twelve(sym)); } }
   if (m.stooq) { if (STOOQ) { await sleep(1500); await tryOne("Stooq " + m.stooq[0], () => stooq(m.stooq[0], m.stooq[1])); } else why.push("Stooq: no key"); }
+  }
   if (got && !got.err) {
-    out.assets[id] = Object.assign({ src: used, label: m.label || used }, pack(got.rows));
+    const first = m.fred ? "FRED " + m.fred : m.ecb ? "ECB " + [].concat(m.ecb)[0].split(".").pop() : m.td ? m.td[0] : "Stooq " + (m.stooq || [])[0];
+    const label = used === first && m.label ? m.label : used.startsWith("Stooq") ? used + " (" + m.stooq[1] + ", converted to USD with ECB rates)" : used;
+    out.assets[id] = Object.assign({ src: used, label }, pack(got.rows));
     ok++; console.log(`OK   ${id.padEnd(7)} ${used.padEnd(10)} ${got.rows.length} days, last ${got.rows[got.rows.length - 1][0]}`);
   } else if (prev.assets[id]) {
     out.assets[id] = prev.assets[id]; kept++; console.log(`KEEP ${id.padEnd(7)} previous data kept (${why.join("; ")})`);
@@ -155,9 +175,9 @@ for (const id of Object.keys(MAP)) {
 
 const n = Object.keys(out.assets).length;
 console.log(`\n${ok} updated, ${kept} kept from the previous run, ${Object.keys(out.missing).length} without daily prices. ${n} assets in the file.`);
-if (args.dry !== undefined) { console.log("Dry run: nothing written."); process.exit(0); }
+if ("dry" in args) { console.log("Dry run: nothing written."); process.exit(0); }
 if (!ok && !kept && prev.updated) { console.log("Nothing fetched: the previous file is left untouched."); process.exit(0); }
-if (!ok) out.updated = prev.updated || out.updated; // nothing new: keep the previous update time
+if (!ok || JSON.stringify(out.assets) === JSON.stringify(prev.assets)) out.updated = prev.updated || out.updated; // nothing new: no commit tonight
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(out));
 console.log("Wrote " + path.relative(root, OUT) + " (" + Math.round(fs.statSync(OUT).size / 1024) + " KB)");

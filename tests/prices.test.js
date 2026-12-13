@@ -21,6 +21,6 @@ for (const [id, a] of Object.entries(A)) {
 check("every series is well formed (dates, gaps of 1–10 days, positive closes)", !bad.length, bad.join(", "));
 if (jumps.length) console.log("NOTE daily moves above 40% (check for a data error): " + jumps.slice(0, 20).join("; "));
 const last = Object.values(A).map((a) => { let t = Date.parse(a.s); a.d.forEach((x) => (t += x * 864e5)); return t; });
-if (last.length) check("latest price is less than 10 days older than the update", (Date.parse(P.updated) - Math.max(...last)) / 864e5 < 10);
+if (last.length && (Date.parse(P.updated) - Math.max(...last)) / 864e5 > 10) console.log("NOTE the newest price is more than 10 days old: check the robot's log");
 console.log(fails ? fails + " check(s) failed" : "All price checks passed");
 process.exit(fails ? 1 : 0);

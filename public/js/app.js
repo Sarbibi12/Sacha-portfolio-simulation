@@ -315,7 +315,9 @@
   function loadPrices() {
     if (PR || prLoading) return; prLoading = true;
     fetch("data/prices.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => { PR = j && j.assets && typeof j.assets === "object" ? j : { assets: {} }; prLoading = false; if (perfOpen) renderMyList(); });
+      .then((j) => { PR = j && j.assets && typeof j.assets === "object" ? j : { assets: {} }; prLoading = false;
+        if (perfOpen) { const f = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.perf : null; renderMyList();
+          if (f != null) { const nb = $("savedList").querySelector(`[data-perf="${f}"]`); if (nb) nb.focus(); } } });
   }
   const dayOf = (t) => Math.floor(t / 864e5);
   function series(id) { // [[day number, close], ...] or null
@@ -336,9 +338,10 @@
     const day0 = dayOf(Date.UTC(sd.getFullYear(), sd.getMonth(), sd.getDate()));
     const hs = p.holdings.filter((h) => +h.w > 0), tot = hs.reduce((s, h) => s + +h.w, 0);
     let cov = 0, sum = 0, from = Infinity, to = 0, late = false; const none = [];
-    hs.forEach((h) => { const r = since(h.id, day0); if (!r) { none.push(lib(h.id).name); return; }
+    const rs = hs.map((h) => [h, since(h.id, day0)]), newest = Math.max(0, ...rs.map((x) => (x[1] ? x[1].to : 0)));
+    rs.forEach(([h, r]) => { if (!r || r.to < newest - 5) { none.push(lib(h.id).name + (r ? " (prices out of date)" : "")); return; } // stale series: left out, and said so
       cov += +h.w; sum += +h.w * r.g; from = Math.min(from, r.from); to = Math.max(to, r.to); late = late || r.late; });
-    if (!cov) return "";
+    if (!cov || late) return ""; // nothing priced, or saved before the stored daily window: the monthly line covers the whole period
     if (to <= from || to < day0) return `<p><b>Since saved:</b> first result after the next market close (prices are refreshed every night).</p>`;
     const g = (sum / cov) * Math.pow(1 - p.fee / 100, (to - from) / 365) - 1;
     const b = st.sp ? since("SPX", day0) : null;

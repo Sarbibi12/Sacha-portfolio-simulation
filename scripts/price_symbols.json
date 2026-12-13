@@ -486,9 +486,12 @@
   ]
  },
  "BUND": {
-  "ecb": "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y",
+  "ecb": [
+   "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.PY_10Y",
+   "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"
+  ],
   "ccy": "EUR",
-  "label": "Rebuilt from the daily euro-area AAA 10-year government yield (ECB), in US dollars"
+  "label": "Rebuilt from the daily euro-area AAA 10-year government par yield (ECB), in US dollars"
  },
  "CHL": {
   "stooq": [
