@@ -19,7 +19,7 @@
 
   // ---------- state ----------
   const TABS = ["sim", "bt", "cr", "as", "me"];
-  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 0, fat: true, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
+  const DEF = { holdings: profileHoldings("balanced"), profile: "balanced", cap: 100000, mon: 0, fee: 0.2, win: 0, fat: true, sp: false, years: 20, bt: 20, crisis: "gfc", tab: "sim" };
   function profileHoldings(p) { const w = S.PROFILES[p].w; return Object.keys(w).map((id) => ({ id, w: w[id] })); }
   // Saved state is untrusted (it can be stale or edited): copy only known keys, with checked types and ranges
   const num = (x, lo, hi, d) => { x = Number(x); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
@@ -48,7 +48,7 @@
       if (!p) return d;
       return Object.assign(p, {
         years: oneOf(+s.years, [5, 10, 20, 30], DEF.years), bt: oneOf(+s.bt, [1, 3, 5, 10, 20], DEF.bt),
-        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab),
+        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab), sp: s.sp === true,
         name: typeof s.name === "string" ? s.name.slice(0, 40) : "" });
     } catch (e) { return d; }
   }
@@ -299,10 +299,35 @@
   function renderMyList() {
     $("myCount").textContent = my.length ? my.length + " saved" : "";
     $("savedList").innerHTML = my.map((p, i) => { const cur = p.name === st.name, same = cur && snap(p) === snap(st);
-      return `<li><div class="svTxt"><b>${esc(p.name)}</b><span class="muted small">${cur ? `<span class="cur">${same ? "Open now" : "Open, edited"}</span> · ` : ""}${esc(summary(p))}${p.saved ? " · " + esc(fmtDate(p.saved)) : ""}</span></div>
-      ${same ? "<span></span>" : `<button type="button" class="chipBtn" data-load="${i}" aria-label="${cur ? "Revert to saved " : "Load "}${esc(p.name)}">${cur ? "Revert" : "Load"}</button>`}<button type="button" class="rm" data-del="${i}" aria-label="Delete ${esc(p.name)}">×</button></li>`; }).join("") ||
+      return `<li><button type="button" class="svName" data-perf="${i}" aria-expanded="${perfOpen === p.name}" aria-label="${esc(p.name)}: show performance"><b>${esc(p.name)}</b><span class="muted small">${cur ? `<span class="cur">${same ? "Open now" : "Open, edited"}</span> · ` : ""}${esc(summary(p))}${p.saved ? " · " + esc(fmtDate(p.saved)) : ""} · <span class="perfLink">${perfOpen === p.name ? "Hide performance ▴" : "Performance ▾"}</span></span></button>
+      ${same ? "<span></span>" : `<button type="button" class="chipBtn" data-load="${i}" aria-label="${cur ? "Revert to saved " : "Load "}${esc(p.name)}">${cur ? "Revert" : "Load"}</button>`}<button type="button" class="rm" data-del="${i}" aria-label="Delete ${esc(p.name)}">×</button>${perfOpen === p.name ? perfHtml(p) : ""}</li>`; }).join("") ||
       `<li class="empty muted small">No saved portfolio yet. Build one above, give it a name and press Save.</li>`;
   }
+  // Performance of a saved portfolio on real monthly data (same engine as the Backtest tab, no contributions):
+  // the past 1, 5 and 20 years, and the months completed since it was saved (data ends at H.meta.end)
+  let perfOpen = null;
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monName = (m) => MON[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
+  const nextMonth = (m) => { let y = +m.slice(0, 4), mo = +m.slice(5, 7) + 1; if (mo > 12) { y++; mo = 1; } return y + "-" + (mo < 10 ? "0" : "") + mo; };
+  function perfHtml(p) {
+    if (!p.holdings.some((h) => +h.w > 0)) return `<div class="svPerf"><p>All weights are 0%: nothing to measure.</p></div>`;
+    const run = (o) => S.replay(Object.assign({ hist: H, holdings: p.holdings, capital: 100, monthly: 0, fee: p.fee }, o));
+    const y1 = run({ years: 1 }), y5 = run({ years: 5 }), y20 = run({ years: 20 });
+    const cell = (lbl, r) => `<div><span class="muted">${lbl}</span><b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? `<span class="muted">S&amp;P ${spct(r.stats.bcum)}</span>` : ""}</div>`;
+    // sparkline of the last 5 years (portfolio, plus S&P 500 when the comparison is on)
+    const W = 300, Hh = 56, v = y5.port, bv = y5.bench, all = st.sp ? v.concat(bv) : v, lo = Math.min(...all), hi = Math.max(...all);
+    const path = (a) => a.map((x, i) => (i ? "L" : "M") + ((i * W) / (a.length - 1)).toFixed(1) + " " + (Hh - 4 - ((x - lo) / (hi - lo || 1)) * (Hh - 8)).toFixed(1)).join("");
+    const spark = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Value over the last 5 years: ${spct(y5.stats.cum)}">${st.sp ? `<path d="${path(bv)}" fill="none" stroke="${COL.sp}" stroke-dasharray="4 3" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : ""}<path d="${path(v)}" fill="none" stroke="${COL.green}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    // since saved: full months after the save month that are already in the data
+    const sm = /^\d{4}-\d{2}/.test(p.saved || "") ? p.saved.slice(0, 7) : null, from = sm && nextMonth(sm);
+    let since;
+    if (!sm) since = "Save date unknown.";
+    else if (from > H.meta.end) since = `Since saved (${esc(fmtDate(p.saved))}): first result once ${monName(from)} prices are in the data. The data currently ends in ${monName(H.meta.end)} and is updated monthly.`;
+    else { const r = run({ from }); since = `Since saved (${esc(monName(from))} → ${esc(monName(H.meta.end))}): <b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? ` vs S&amp;P 500 ${spct(r.stats.bcum)}` : ""}.`; }
+    const prox = y1.stats.proxies.length ? ` Approximated from their market factor (no real price history yet): ${esc(y1.stats.proxies.join(", "))}.` : "";
+    return `<div class="svPerf"><div class="row3">${cell("Past year", y1)}${cell("5 years", y5)}${cell("20 years", y20)}</div>${spark}<p>${since}</p><p>Real monthly data to ${esc(monName(H.meta.end))}, after fees, without contributions.${prox}</p></div>`;
+  }
+
   $("saveForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = $("saveName").value.trim().slice(0, 40) || (st.name || "");
@@ -322,6 +347,8 @@
     syncInputs(); changed(); renderMy();
   }
   $("savedList").addEventListener("click", (e) => {
+    const pb = e.target.closest("[data-perf]");
+    if (pb) { const p = my[+pb.dataset.perf]; if (p) { perfOpen = perfOpen === p.name ? null : p.name; renderMyList(); const nb = $("savedList").querySelector(`[data-perf="${pb.dataset.perf}"]`); if (nb) nb.focus(); } return; }
     const d = e.target.dataset;
     if (d.load != null) { const p = my[+d.load]; if (p) { applyPortfolio(p, p.name); toast("“" + short(p.name) + "” loaded"); } }
     if (d.del != null) {
@@ -399,7 +426,7 @@
   bind("fee", "fee", (el) => Math.max(0, parseFloat(el.value) || 0));
   bind("win", "win", (el) => oneOf(+el.value, [0, 5, 10, 20], DEF.win));
   bind("fat", "fat", (el) => el.checked);
-  $("resetBtn").onclick = () => { const tab = st.tab; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; st.name = ""; editing = null; syncInputs(); markPills(); changed(); };
+  $("resetBtn").onclick = () => { const tab = st.tab; const sp = st.sp; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; st.sp = sp; st.name = ""; editing = null; syncInputs(); markPills(); changed(); };
   function syncInputs() { $("cap").value = st.cap; $("mon").value = st.mon; $("fee").value = st.fee; $("win").value = st.win; $("fat").checked = st.fat; }
 
   // ---------- tabs & pills ----------
@@ -433,6 +460,10 @@
     document.querySelectorAll("#btPills button").forEach((b) => { const on = +b.dataset.y === st.bt; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   }
   pills("horizonPills", "years"); pills("btPills", "bt");
+
+  // S&P 500 comparison: hidden by default, shown by clicking "Compare with S&P 500" under any chart
+  function markSp() { document.querySelectorAll("[data-sp]").forEach((b) => b.setAttribute("aria-pressed", st.sp)); }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-sp]"); if (!b) return; st.sp = !st.sp; save(); markSp(); lastSim = null; renderTab(true); if (perfOpen) renderMyList(); });
 
   // ---------- run ----------
   let timer = null, simDirty = true;
@@ -490,13 +521,13 @@
       lastSim = r; simDirty = false;
       $("heroValue").textContent = usd(r.median);
       const gain = r.median - r.invested, vsSp = r.median - r.benchMedian;
-      $("heroDelta").innerHTML = `<span class="${gain >= 0 ? "up" : "down"}">${gain >= 0 ? "▲" : "▼"} ${usd(Math.abs(gain))} vs ${usd(r.invested)} invested</span> <span class="muted">·</span> <span class="vs">${vsSp >= 0 ? "+" : "−"}${usd(Math.abs(vsSp)).replace("−", "")} vs 100% S&amp;P 500</span> <span class="muted">in ${st.years} years</span><br><span class="muted small">Risk: ${pct(r.vol)} volatility for your portfolio vs ${pct(r.spVol)} for the S&amp;P 500 alone.</span>`;
+      $("heroDelta").innerHTML = `<span class="${gain >= 0 ? "up" : "down"}">${gain >= 0 ? "▲" : "▼"} ${usd(Math.abs(gain))} vs ${usd(r.invested)} invested</span> ${st.sp ? `<span class="muted">·</span> <span class="vs">${vsSp >= 0 ? "+" : "−"}${usd(Math.abs(vsSp)).replace("−", "")} vs 100% S&amp;P 500</span> ` : ""}<span class="muted">in ${st.years} years</span><br><span class="muted small">Risk: ${pct(r.vol)} volatility per year${st.sp ? ` for your portfolio vs ${pct(r.spVol)} for the S&amp;P 500 alone` : ""}.</span>`;
       const labels = r.bands.p50.map((_, t) => t);
       chart($("simChart"), $("simTip"), {
         x: labels, xfmt: (t) => (t % 12 === 0 ? "Y" + t / 12 : ""), xtick: (t) => t % (st.years > 10 ? 60 : 12) === 0,
         tipTitle: (t) => (t < 12 ? t + " months" : "Year " + (t / 12).toFixed(t % 12 ? 1 : 0)),
         band: [r.bands.p10, r.bands.p90],
-        lines: [{ v: r.bands.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: r.bands.bench50, c: COL.sp, dash: "5 4", n: "S&P 500 median" }, { v: r.bands.p90, c: "transparent", n: "90th pct" }, { v: r.bands.p10, c: "transparent", n: "10th pct" }, { v: r.bands.p50, c: COL.green, w: 2.5, n: "Median", main: true }]
+        lines: [{ v: r.bands.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: r.bands.bench50, c: COL.sp, dash: "5 4", n: "S&P 500 median", sp: true }, { v: r.bands.p90, c: "transparent", n: "90th pct" }, { v: r.bands.p10, c: "transparent", n: "10th pct" }, { v: r.bands.p50, c: COL.green, w: 2.5, n: "Median", main: true }]
       });
       gauge(r.vol);
       $("metrics").innerHTML = [
@@ -536,7 +567,7 @@
     chart($("btChart"), $("btTip"), {
       x: b.months, xfmt: (m) => (st.bt <= 1 ? m.slice(2) : m.slice(0, 4)), xtick: (m, i) => (st.bt <= 1 ? i % 2 === 0 : m.endsWith("-01") && (+m.slice(0, 4)) % (step / 12) === 0),
       tipTitle: (m) => m,
-      lines: [{ v: b.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: b.bench, c: COL.sp, dash: "5 4", n: "S&P 500" }, { v: b.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
+      lines: [{ v: b.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: b.bench, c: COL.sp, dash: "5 4", n: "S&P 500", sp: true }, { v: b.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
     });
     $("btChart").setAttribute("aria-label", `Backtest ${b.months[0]} to ${b.months[n]}: portfolio ${usd(last)}, 100% S&P 500 ${usd(b.bench[n])}, money invested ${usd(inv)}.`);
     const bLast = b.bench[n], gain = (x) => (inv > 0 ? spct(x / inv - 1) : "—");
@@ -559,7 +590,7 @@
     const cur = res.find((x) => x.c.id === st.crisis) || res[0];
     chart($("crChart"), $("crTip"), {
       x: cur.r.months, xfmt: (m) => m.slice(2), xtick: (m, i) => i % Math.max(1, Math.ceil(cur.r.months.length / 6)) === 0, tipTitle: (m) => m,
-      lines: [{ v: cur.r.bench, c: COL.sp, dash: "5 4", n: "S&P 500" }, { v: cur.r.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
+      lines: [{ v: cur.r.bench, c: COL.sp, dash: "5 4", n: "S&P 500", sp: true }, { v: cur.r.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
     });
     $("crChart").setAttribute("aria-label", `${cur.c.name}, ${cur.c.from} to ${cur.c.to}: portfolio ${spct(cur.r.stats.cum)}, S&P 500 ${spct(cur.r.stats.bcum)}.`);
     $("crNote").textContent = cur.c.note + (cur.r.stats.proxies.length ? " Approximated assets (market-wide risk only, real falls would be larger): " + cur.r.stats.proxies.join(", ") + "." : "") + " Recovery = months after the crisis until the portfolio is back to its pre-crisis value (no new contributions).";
@@ -583,6 +614,7 @@
 
   // ---------- generic chart ----------
   function chart(svg, tip, o) {
+    o = Object.assign({}, o, { lines: o.lines.filter((l) => !l.sp || st.sp) });
     const draw = () => {
       const W = svg.clientWidth, Hh = svg.clientHeight; if (!W || !Hh) return;
       const narrow = W < 520, L = narrow ? 44 : 58, R = 10, T = 10, B = 26;
@@ -634,7 +666,7 @@
   let mine = null;
   if (shared && shared !== "bad") { mine = Object.assign(pick(st), { name: st.name || "" }); Object.assign(st, shared.p); st.name = ""; }
   if (shared || /[?&]p=/.test(location.search)) history.replaceState(null, "", location.pathname + location.hash); // clean address: refresh keeps your own edits
-  syncInputs(); renderProfiles(); renderHoldings(); markPills(); showTab(); renderMy();
+  syncInputs(); renderProfiles(); renderHoldings(); markPills(); markSp(); showTab(); renderMy();
   if (shared === "bad") toast("This share link is broken or incomplete: your own portfolio is shown instead.");
   else if (shared) {
     if (shared.name) $("saveName").value = shared.name; // ready to save under its name

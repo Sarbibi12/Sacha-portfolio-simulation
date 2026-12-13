@@ -53,7 +53,7 @@
       </div>
       <div class="fig" id="simFig"><svg id="simChart" role="img" aria-label="Monte Carlo projection chart" tabindex="0"></svg><div class="tip" id="simTip" hidden></div></div>
       <div class="legend">
-        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw sp"></i>100% S&amp;P 500 (median)</span><span><i class="sw inv"></i>Money invested</span>
+        <span><i class="sw band"></i>10–90% range</span><span><i class="sw med"></i>Median</span><span><i class="sw inv"></i>Money invested</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button>
       </div>
 
       <div class="grid2">
@@ -76,7 +76,7 @@
       <p class="delta" id="btDelta">&nbsp;</p>
       <div class="pills" id="btPills" role="group" aria-label="Backtest period"><button data-y="1" aria-pressed="false">1Y</button><button data-y="3" aria-pressed="false">3Y</button><button data-y="5" aria-pressed="false">5Y</button><button data-y="10" aria-pressed="false">10Y</button><button data-y="20" class="on" aria-pressed="true">20Y</button></div>
       <div class="fig" id="btFig"><svg id="btChart" role="img" aria-label="Backtest chart" tabindex="0"></svg><div class="tip" id="btTip" hidden></div></div>
-      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span><span><i class="sw inv"></i>Money invested</span></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw inv"></i>Money invested</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button></div>
       <div class="card"><h3>Portfolio vs S&amp;P 500</h3><div class="scroll"><table class="tbl" id="btTable"></table></div><p class="note" id="btNote"></p></div>
     </div>
 
@@ -86,7 +86,7 @@
       <h2 class="h1">Past crises, replayed</h2>
       <div class="crisisGrid" id="crisisGrid"></div>
       <div class="fig small" id="crFig"><svg id="crChart" role="img" aria-label="Crisis chart" tabindex="0"></svg><div class="tip" id="crTip" hidden></div></div>
-      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><span><i class="sw sp"></i>100% S&amp;P 500</span></div>
+      <div class="legend"><span><i class="sw med"></i>Your portfolio</span><button type="button" class="spToggle" data-sp aria-pressed="false"><i class="sw sp"></i>Compare with S&amp;P 500</button></div>
       <p class="note" id="crNote"></p>
     </div>
 
@@ -118,8 +118,9 @@
         <li><b>Average vs median.</b> "Median growth" is the yearly growth of the middle scenario; "average return" adds half the variance, which is why it is higher.</li>
         <li><b>Risk level.</b> The gauge uses the European SRRI scale (1 to 7) from the portfolio's yearly volatility: 1 below 0.5%, 2 up to 2%, 3 up to 5%, 4 up to 10%, 5 up to 15%, 6 up to 25%, 7 above.</li>
         <li><b>Bad year.</b> The average loss over the worst 5% of simulated first years (expected shortfall, or CVaR 95%). It replaces the 95% Value at Risk, which ignores how deep the worst cases go.</li>
-        <li><b>Benchmark.</b> The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
+        <li><b>Benchmark.</b> Hidden by default: click "Compare with S&amp;P 500" under any chart to show it. The S&amp;P 500 line is 100% S&amp;P 500 total return with the same contributions and no fees, in the projection, the backtest and the crises alike.</li>
         <li><b>Sharpe ratio.</b> (average return − risk-free rate) ÷ volatility. The risk-free rate is the latest 10-year Treasury yield in the data.</li>
+        <li><b>Saved portfolios.</b> Their performance uses the same engine as the backtest on real monthly data (no contributions, after fees). "Since saved" counts the full months after the save month that are already in the data, so it first appears after the next monthly data update. Daily tracking needs live prices (planned for V3).</li>
         <li><b>Profiles.</b> Illustrative allocations: Conservative 25% stocks / 60% bonds / 15% gold, Balanced 55/35/10, Growth 80/10/10. They are not recommendations.</li>
       </ul>
       <h3>Limits</h3>
