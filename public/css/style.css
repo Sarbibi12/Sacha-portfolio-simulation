@@ -181,7 +181,7 @@ html{scroll-padding-top:96px}
 .toast{position:fixed;left:16px;right:16px;bottom:24px;margin:0 auto;width:max-content;max-width:min(560px,calc(100vw - 32px));z-index:20;display:flex;align-items:center;gap:14px;background:var(--ink);color:#000;border-radius:12px;padding:8px 10px 8px 14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5);transition:opacity .2s,transform .2s}
 .toast:not(.show){opacity:0;transform:translateY(12px);pointer-events:none}
 .toast button{background:none;border:0;color:#0f7a45;font-weight:800;padding:4px 8px;min-height:44px;flex:none}
-.spToggle{display:inline-flex;align-items:center;gap:0;background:none;border:1px dashed var(--line);color:var(--mu);border-radius:999px;padding:3px 10px;font-size:13px;min-height:30px}
+.spToggle{display:inline-flex;align-items:center;gap:0;background:none;border:1px dashed var(--line);color:var(--mu);border-radius:999px;padding:6px 12px;font-size:13px;min-height:40px}
 .spToggle:hover{color:var(--ink);border-color:var(--mu)}
 .spToggle[aria-pressed=true]{border-style:solid;border-color:var(--sp);color:var(--ink)}
 .spToggle[aria-pressed=false] .sw{opacity:.45}

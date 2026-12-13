@@ -299,7 +299,7 @@
   function renderMyList() {
     $("myCount").textContent = my.length ? my.length + " saved" : "";
     $("savedList").innerHTML = my.map((p, i) => { const cur = p.name === st.name, same = cur && snap(p) === snap(st);
-      return `<li><button type="button" class="svName" data-perf="${i}" aria-expanded="${perfOpen === p.name}" aria-label="${esc(p.name)}: show performance"><b>${esc(p.name)}</b><span class="muted small">${cur ? `<span class="cur">${same ? "Open now" : "Open, edited"}</span> · ` : ""}${esc(summary(p))}${p.saved ? " · " + esc(fmtDate(p.saved)) : ""} · <span class="perfLink">${perfOpen === p.name ? "Hide performance ▴" : "Performance ▾"}</span></span></button>
+      return `<li><button type="button" class="svName" data-perf="${i}" aria-expanded="${perfOpen === p.name}"><b>${esc(p.name)}</b><span class="muted small">${cur ? `<span class="cur">${same ? "Open now" : "Open, edited"}</span> · ` : ""}${esc(summary(p))}${fmtDate(p.saved) ? " · " + esc(fmtDate(p.saved)) : ""} · <span class="perfLink">${perfOpen === p.name ? "Hide performance ▴" : "Performance ▾"}</span></span></button>
       ${same ? "<span></span>" : `<button type="button" class="chipBtn" data-load="${i}" aria-label="${cur ? "Revert to saved " : "Load "}${esc(p.name)}">${cur ? "Revert" : "Load"}</button>`}<button type="button" class="rm" data-del="${i}" aria-label="Delete ${esc(p.name)}">×</button>${perfOpen === p.name ? perfHtml(p) : ""}</li>`; }).join("") ||
       `<li class="empty muted small">No saved portfolio yet. Build one above, give it a name and press Save.</li>`;
   }
@@ -319,12 +319,15 @@
     const path = (a) => a.map((x, i) => (i ? "L" : "M") + ((i * W) / (a.length - 1)).toFixed(1) + " " + (Hh - 4 - ((x - lo) / (hi - lo || 1)) * (Hh - 8)).toFixed(1)).join("");
     const spark = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Value over the last 5 years: ${spct(y5.stats.cum)}">${st.sp ? `<path d="${path(bv)}" fill="none" stroke="${COL.sp}" stroke-dasharray="4 3" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : ""}<path d="${path(v)}" fill="none" stroke="${COL.green}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
     // since saved: full months after the save month that are already in the data
-    const sm = /^\d{4}-\d{2}/.test(p.saved || "") ? p.saved.slice(0, 7) : null, from = sm && nextMonth(sm);
+    // save month in the visitor's local time (the date shown next to the name), only if it is a real date
+    const sd = new Date(p.saved || ""), ok = !isNaN(sd) && sd.getFullYear() >= 1990 && sd.getFullYear() <= 2200;
+    const sm = ok ? sd.getFullYear() + "-" + String(sd.getMonth() + 1).padStart(2, "0") : null;
+    const from = sm && (nextMonth(sm) < H.rows[0][0] ? H.rows[0][0] : nextMonth(sm));
     let since;
     if (!sm) since = "Save date unknown.";
     else if (from > H.meta.end) since = `Since saved (${esc(fmtDate(p.saved))}): first result once ${monName(from)} prices are in the data. The data currently ends in ${monName(H.meta.end)} and is updated monthly.`;
     else { const r = run({ from }); since = `Since saved (${esc(monName(from))} → ${esc(monName(H.meta.end))}): <b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? ` vs S&amp;P 500 ${spct(r.stats.bcum)}` : ""}.`; }
-    const prox = y1.stats.proxies.length ? ` Approximated from their market factor (no real price history yet): ${esc(y1.stats.proxies.join(", "))}.` : "";
+    const prox = y1.stats.proxies.length ? ` <b>Approximate:</b> no real price history yet for ${esc(y1.stats.proxies.join(", "))}, so their part is a statistical proxy built from their market factor.` : "";
     return `<div class="svPerf"><div class="row3">${cell("Past year", y1)}${cell("5 years", y5)}${cell("20 years", y20)}</div>${spark}<p>${since}</p><p>Real monthly data to ${esc(monName(H.meta.end))}, after fees, without contributions.${prox}</p></div>`;
   }
 
@@ -569,7 +572,7 @@
       tipTitle: (m) => m,
       lines: [{ v: b.invested, c: COL.inv, dash: "2 4", n: "Invested" }, { v: b.bench, c: COL.sp, dash: "5 4", n: "S&P 500", sp: true }, { v: b.port, c: COL.green, w: 2.5, n: "Portfolio", main: true }], area: true
     });
-    $("btChart").setAttribute("aria-label", `Backtest ${b.months[0]} to ${b.months[n]}: portfolio ${usd(last)}, 100% S&P 500 ${usd(b.bench[n])}, money invested ${usd(inv)}.`);
+    $("btChart").setAttribute("aria-label", `Backtest ${b.months[0]} to ${b.months[n]}: portfolio ${usd(last)}${st.sp ? ", 100% S&P 500 " + usd(b.bench[n]) : ""}, money invested ${usd(inv)}.`);
     const bLast = b.bench[n], gain = (x) => (inv > 0 ? spct(x / inv - 1) : "—");
     const rows = [["Gain on money invested", gain(last), gain(bLast)], ["Total return (time-weighted)", spct(s.cum), spct(s.bcum)], ["Annual return (CAGR, time-weighted)", spct(s.cagr), spct(s.bcagr)], ["Volatility (monthly averages, understated)", pct(s.vol), pct(s.bvol)], ["Max drawdown", "−" + pct(s.mdd), "−" + pct(s.bmdd)], ["Best month", spct(s.best), spct(s.bbest)], ["Worst month", spct(s.worst), spct(s.bworst)]];
     $("btTable").innerHTML = `<thead><tr><th></th><th>Portfolio</th><th>S&amp;P 500</th></tr></thead><tbody>` + rows.map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("") + `</tbody>`;
