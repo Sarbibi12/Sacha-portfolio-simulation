@@ -19,6 +19,7 @@ Asset library: `public/js/assets.js` (descriptions, sources, estimates).
 - V2 – corrected model, dark design, backtest and crises
 - V2.1 – asset library of 89 assets: global indices, the 5 largest companies by market cap in each of the 11 GICS sectors (companiesmarketcap.com, 8–9 Dec 2026), descriptions and sources, multi-currency risk (this version)
 - V2.2 – audit fixes: model reliability (lot 1), speed (Web Worker), security headers and self-hosted font, accessibility and mobile, link previews and SEO
+- V2.3 – easier interface: asset search with suggestions, allocation bar, "Split equally", and "My portfolios" (save, load, delete, share link, export/import; stored in the browser only)
 - V3 – live data from FRED and Twelve Data through Netlify Functions (planned)
 
 ## Structure

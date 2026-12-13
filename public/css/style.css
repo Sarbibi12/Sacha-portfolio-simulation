@@ -140,37 +140,44 @@ dialog.dbox::backdrop{background:rgba(0,0,0,.6)}
 .noscript{margin:16px max(4vw,16px);padding:12px 14px;border:1px solid var(--line);border-radius:12px;color:var(--ink)}
 
 /* V2.3: allocation bar, asset picker (search with suggestions), my portfolios, toast */
+html{scroll-padding-top:96px}
 .alloc{margin:2px 0 4px}
-.allocBar{display:flex;height:8px;border-radius:4px;background:var(--card2);overflow:hidden;gap:2px}
+.allocBar{display:flex;height:8px;border-radius:4px;background:#2c2c31;overflow:hidden;gap:2px}
+.alloc.over .allocBar{box-shadow:0 0 0 1px #e0b341}
 .allocBar i{display:block;height:100%;flex:none}
-.allocRow{margin-top:8px;min-height:30px}
+.allocRow{margin-top:8px;min-height:30px;flex-wrap:wrap;row-gap:6px}
+.allocRow .chipBtn,#quickSave{white-space:nowrap}
 #wTotal{color:var(--mu)}#wTotal.ok{color:var(--green)}
+.wWrap{position:relative;display:block}
+.wWrap i{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mu);font-style:normal;pointer-events:none;font-size:14px}
+.wWrap .wIn{padding-right:24px}
 .picker{position:relative;margin-top:12px}
 .picker input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:16px}
 .picker input:focus{border-color:var(--mu)}
-.pickList{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:6;list-style:none;margin:0;padding:6px;background:var(--card2);border:1px solid var(--line);border-radius:14px;max-height:340px;overflow-y:auto;box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.pickList{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:6;list-style:none;margin:0;padding:6px;background:var(--card2);border:1px solid var(--line);border-radius:14px;max-height:min(340px,45vh);overflow-y:auto;box-shadow:0 18px 40px rgba(0,0,0,.6)}
 .pickList li[role=option]{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px;border-radius:10px;cursor:pointer}
 .pickList li[role=option]:hover,.pickList li.on{background:#232329}
 .pickHead{padding:6px 8px;color:var(--mu);font-size:12.5px}
 .pkTxt{display:flex;flex-direction:column;line-height:1.25}.pkTxt b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pkTxt .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .badge.sm{width:32px;height:32px;border-radius:8px;font-size:9.5px}
-.pickHint{margin:8px 0 0;line-height:1.7}
-.linkBtn.inl{padding:0;min-height:0;font-size:inherit;color:var(--ink)}
+.chips.quick{margin:10px 0 0}
+.chips.quick button{min-height:36px}
+.chips.quick .ghost{color:var(--mu);border-style:dashed}
 .first{margin:-4px 0 12px}
 .saveRow{display:flex;gap:8px}
 .saveRow input{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px}
 .primary{background:var(--ink);color:#000;border:0;border-radius:10px;padding:10px 16px;font-weight:700;min-height:44px}
 .saved{list-style:none;margin:10px 0 0;padding:0}
-.saved li{display:grid;grid-template-columns:minmax(0,1fr) auto 28px;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.saved li{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .saved li.empty{display:block}
-.saved li.cur .svTxt b::after{content:" · current";color:var(--green);font-weight:600;font-size:12px}
+.saved .cur{color:var(--green);font-weight:600;font-size:12px}
 .svTxt{display:flex;flex-direction:column;line-height:1.3}.svTxt b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.saved .chipBtn{min-height:34px;padding:4px 12px}
+.saved .chipBtn{min-height:36px;padding:4px 12px}
 .wrap{flex-wrap:wrap}.myTools{margin-top:12px}
-.myTools .chipBtn{min-height:34px}
+.myTools .chipBtn{min-height:36px}
 .shareOut{width:100%;margin-top:10px;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;color:var(--mu)}
-#curName{max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:14px;background:var(--ink);color:#000;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:calc(100vw - 32px)}
-.toast[hidden]{display:none}
-.toast button{background:none;border:0;color:#0f7a45;font-weight:800;padding:4px 2px;min-height:32px}
+#curName{max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast{position:fixed;left:16px;right:16px;bottom:24px;margin:0 auto;width:max-content;max-width:min(560px,calc(100vw - 32px));z-index:20;display:flex;align-items:center;gap:14px;background:var(--ink);color:#000;border-radius:12px;padding:8px 10px 8px 14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5);transition:opacity .2s,transform .2s}
+.toast:not(.show){opacity:0;transform:translateY(12px);pointer-events:none}
+.toast button{background:none;border:0;color:#0f7a45;font-weight:800;padding:4px 8px;min-height:44px;flex:none}

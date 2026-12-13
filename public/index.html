@@ -137,7 +137,7 @@
   <aside class="side" id="side" aria-label="Portfolio and settings">
    <div class="sticky">
     <div class="card">
-      <div class="row between"><h2>Portfolio</h2><span class="muted small" id="curName"></span></div>
+      <div class="row between"><h2>Portfolio</h2><span class="row"><span class="muted small" id="curName"></span><button type="button" class="chipBtn" id="quickSave">Save</button></span></div>
       <div class="chips" id="profiles"></div>
       <div class="alloc" id="alloc">
         <div class="allocBar" id="allocBar" aria-hidden="true"></div>
@@ -148,8 +148,9 @@
         <label for="pickQ" class="sr">Add an asset: search by name, ticker or sector</label>
         <input id="pickQ" type="search" role="combobox" aria-expanded="false" aria-controls="pickList" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="+ Add an asset: name, ticker, sector…">
         <ul id="pickList" class="pickList" role="listbox" aria-label="Matching assets" hidden></ul>
-        <p class="pickHint small muted">Popular: <span id="quickAdd"></span> · <button type="button" class="linkBtn inl" id="browseBtn">Browse all</button></p>
+        <p class="sr" id="pickLive" aria-live="polite"></p>
       </div>
+      <div class="chips quick" id="quickAdd" aria-label="Popular assets"></div>
 
       <h2 class="mt">Settings</h2>
       <div class="form">
@@ -166,7 +167,7 @@
 
     <div class="card mt" id="myCard">
       <div class="row between"><h2>My portfolios</h2><span class="muted small" id="myCount"></span></div>
-      <p class="muted small first">Saved in this browser only (no account). Use Export or a share link to move them to another device.</p>
+      <p class="muted small first">Saved on this device only (no account). Export them, or share a link, to use them elsewhere.</p>
       <form class="saveRow" id="saveForm">
         <label for="saveName" class="sr">Portfolio name</label>
         <input id="saveName" type="text" maxlength="40" placeholder="Name this portfolio" autocomplete="off">
@@ -174,9 +175,9 @@
       </form>
       <ul class="saved" id="savedList"></ul>
       <div class="row wrap myTools">
-        <button type="button" class="chipBtn" id="shareBtn">Copy share link</button>
-        <button type="button" class="chipBtn" id="exportBtn">Export file</button>
-        <button type="button" class="chipBtn" id="importBtn">Import file</button>
+        <button type="button" class="chipBtn" id="shareBtn">Share current portfolio</button>
+        <button type="button" class="chipBtn" id="exportBtn">Export all</button>
+        <button type="button" class="chipBtn" id="importBtn">Import</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
       </div>
       <input class="shareOut" id="shareOut" type="text" readonly aria-label="Share link" hidden>
@@ -192,7 +193,7 @@
 
 <footer class="foot">Built by Sacha Soulat with AI assistance for the Co-Intelligence: AI Literacy course · Educational simulation, not investment advice · Past performance does not guarantee future results · Data: Shiller / datahub.io, World Bank, Federal Reserve</footer>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
+<div class="toast" id="toast"><span id="toastMsg" role="status" aria-live="polite"></span><button type="button" id="toastAct" hidden></button></div>
 
 <dialog class="dbox" id="dlg" aria-labelledby="dlgT"><h3 id="dlgT"></h3><p id="dlgB"></p><button id="dlgX" type="button">Got it</button></dialog>
 
