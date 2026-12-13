@@ -1,0 +1,77 @@
+# Keeps the simulator's data fresh and publishes the site on GitHub Pages.
+# - Every night (and on demand): downloads the monthly sources, rebuilds public/js/data.js, fetches daily prices into
+#   public/data/prices.json (Twelve Data + FRED, keys in the repository secrets), runs the checks, commits if anything changed.
+# - Then, and on every push to main: publishes the public/ folder (URLs rewritten for github.io).
+# One-time setup by the repository owner: Settings > Pages > Source = "GitHub Actions";
+# Settings > Secrets and variables > Actions: TWELVE_DATA_API_KEY, FRED_API_KEY and STOOQ_API_KEY (all free).
+name: Update data and publish site
+
+on:
+  schedule:
+    - cron: "30 23 * * *" # every night at 23:30 UTC, after the US close
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Monthly history (Shiller S&P 500, gold, EUR/USD)
+        run: |
+          sh scripts/fetch_sources.sh /tmp/raw
+          python3 scripts/build_data.py /tmp/raw public/js/data.js
+      - name: Daily prices (Twelve Data, Stooq, FRED, ECB)
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          STOOQ_API_KEY: ${{ secrets.STOOQ_API_KEY }}
+        run: node scripts/update_prices.mjs
+      - name: Checks (nothing is committed or published if they fail)
+        run: node tests/model.test.js && node tests/prices.test.js
+      - name: Commit new data
+        run: |
+          git config user.name "price-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/js/data.js public/data/prices.json
+          if git diff --cached --quiet; then echo "No new data."; else git commit -m "Data update $(date -u +%Y-%m-%d)" && git push; fi
+
+  deploy:
+    needs: update
+    if: always() && (needs.update.result == 'success' || needs.update.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build the github.io version of public/
+        run: |
+          OLD="https://sacha-soulat-simulator.netlify.app"
+          NEW="https://sarbibi12.github.io/Sacha-portfolio-simulation"
+          cp -r public _site && touch _site/.nojekyll
+          sed -i "s#$OLD#$NEW#g" _site/index.html _site/robots.txt _site/sitemap.xml
+          sed -i 's#href="/#href="/Sacha-portfolio-simulation/#g' _site/404.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

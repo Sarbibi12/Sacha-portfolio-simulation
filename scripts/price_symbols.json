@@ -1,0 +1,507 @@
+{
+ "_doc": "Daily price source for each asset of public/js/assets.js, tried in this order: 'td' = Twelve Data symbols (US-listed ETF/ADR proxies are in US dollars, so currency moves are included); 'stooq' = Stooq symbol and its trading currency, converted to US dollars with the ECB daily rate; 'fred' / 'ecb' = rebuilt from a daily 10-year government yield. Assets not listed here have no daily prices yet. All sources are free: Twelve Data (US stocks/ETFs, forex, crypto), Stooq (non-commercial, needs a free key), FRED and ECB (public).",
+ "SPX": {
+  "td": [
+   "SPY"
+  ],
+  "label": "SPDR S&P 500 ETF (SPY), dividends reinvested"
+ },
+ "UST10": {
+  "fred": "DGS10",
+  "label": "Rebuilt from the daily 10-year Treasury yield (FRED DGS10)"
+ },
+ "GOLD": {
+  "td": [
+   "XAU/USD",
+   "GLD"
+  ],
+  "label": "Gold spot price (or the GLD ETF)"
+ },
+ "URTH": {
+  "td": [
+   "URTH"
+  ],
+  "label": "iShares MSCI World ETF (URTH)"
+ },
+ "ACWI": {
+  "td": [
+   "ACWI"
+  ],
+  "label": "iShares MSCI ACWI ETF (ACWI)"
+ },
+ "EEM": {
+  "td": [
+   "EEM"
+  ],
+  "label": "iShares MSCI Emerging Markets ETF (EEM)"
+ },
+ "DJI": {
+  "td": [
+   "DIA"
+  ],
+  "label": "SPDR Dow Jones ETF (DIA)"
+ },
+ "QQQ": {
+  "td": [
+   "QQQ"
+  ],
+  "label": "Invesco QQQ (Nasdaq-100)"
+ },
+ "RUT": {
+  "td": [
+   "IWM"
+  ],
+  "label": "iShares Russell 2000 ETF (IWM)"
+ },
+ "EUROPE": {
+  "td": [
+   "IEV",
+   "VGK"
+  ],
+  "label": "iShares Europe ETF (IEV), in US dollars"
+ },
+ "SX5E": {
+  "td": [
+   "FEZ"
+  ],
+  "label": "SPDR Euro Stoxx 50 ETF (FEZ), in US dollars"
+ },
+ "CAC": {
+  "td": [
+   "EWQ"
+  ],
+  "label": "iShares MSCI France ETF (EWQ), in US dollars"
+ },
+ "DAX": {
+  "td": [
+   "EWG"
+  ],
+  "label": "iShares MSCI Germany ETF (EWG), in US dollars"
+ },
+ "UKX": {
+  "td": [
+   "EWU"
+  ],
+  "label": "iShares MSCI United Kingdom ETF (EWU), in US dollars"
+ },
+ "SMI": {
+  "td": [
+   "EWL"
+  ],
+  "label": "iShares MSCI Switzerland ETF (EWL), in US dollars"
+ },
+ "N225": {
+  "td": [
+   "EWJ"
+  ],
+  "label": "iShares MSCI Japan ETF (EWJ), in US dollars"
+ },
+ "HSI": {
+  "td": [
+   "EWH"
+  ],
+  "label": "iShares MSCI Hong Kong ETF (EWH), in US dollars"
+ },
+ "CSI300": {
+  "td": [
+   "ASHR"
+  ],
+  "label": "Xtrackers Harvest CSI 300 ETF (ASHR), in US dollars"
+ },
+ "NIFTY": {
+  "td": [
+   "INDA"
+  ],
+  "label": "iShares MSCI India ETF (INDA), in US dollars"
+ },
+ "KOSPI": {
+  "td": [
+   "EWY"
+  ],
+  "label": "iShares MSCI South Korea ETF (EWY), in US dollars"
+ },
+ "LQD": {
+  "td": [
+   "LQD"
+  ],
+  "label": "iShares iBoxx Investment Grade Corporate Bond ETF (LQD)"
+ },
+ "SILVER": {
+  "td": [
+   "XAG/USD",
+   "SLV"
+  ],
+  "label": "Silver spot price (or the SLV ETF)"
+ },
+ "BRENT": {
+  "td": [
+   "BNO"
+  ],
+  "label": "United States Brent Oil Fund (BNO)"
+ },
+ "BA.": {
+  "td": [
+   "BAESY"
+  ],
+  "label": "BAE Systems US ADR (BAESY)",
+  "stooq": [
+   "ba.uk",
+   "GBP"
+  ]
+ },
+ "LMT": {
+  "td": [
+   "LMT"
+  ]
+ },
+ "RHM": {
+  "td": [
+   "RNMBY"
+  ],
+  "label": "Rheinmetall US ADR (RNMBY)",
+  "stooq": [
+   "rhm.de",
+   "EUR"
+  ]
+ },
+ "AIQ": {
+  "td": [
+   "AIQ"
+  ]
+ },
+ "URA": {
+  "td": [
+   "URA"
+  ]
+ },
+ "CIBR": {
+  "td": [
+   "CIBR"
+  ]
+ },
+ "IBB": {
+  "td": [
+   "IBB"
+  ]
+ },
+ "BTC": {
+  "td": [
+   "BTC/USD"
+  ]
+ },
+ "ETH": {
+  "td": [
+   "ETH/USD"
+  ]
+ },
+ "AAPL": {
+  "td": [
+   "AAPL"
+  ]
+ },
+ "MSFT": {
+  "td": [
+   "MSFT"
+  ]
+ },
+ "NVDA": {
+  "td": [
+   "NVDA"
+  ]
+ },
+ "TSM": {
+  "td": [
+   "TSM"
+  ],
+  "label": "TSMC US ADR (TSM)"
+ },
+ "ANT": {
+  "td": [
+   "ANT"
+  ]
+ },
+ "GOOG": {
+  "td": [
+   "GOOG"
+  ]
+ },
+ "META": {
+  "td": [
+   "META"
+  ]
+ },
+ "TCEHY": {
+  "td": [
+   "TCEHY"
+  ],
+  "label": "Tencent US ADR (TCEHY)",
+  "stooq": [
+   "700.hk",
+   "HKD"
+  ]
+ },
+ "NFLX": {
+  "td": [
+   "NFLX"
+  ]
+ },
+ "AMZN": {
+  "td": [
+   "AMZN"
+  ]
+ },
+ "TSLA": {
+  "td": [
+   "TSLA"
+  ]
+ },
+ "HD": {
+  "td": [
+   "HD"
+  ]
+ },
+ "TM": {
+  "td": [
+   "TM"
+  ],
+  "label": "Toyota US ADR (TM)"
+ },
+ "BABA": {
+  "td": [
+   "BABA"
+  ],
+  "label": "Alibaba US ADR (BABA)"
+ },
+ "WMT": {
+  "td": [
+   "WMT"
+  ]
+ },
+ "COST": {
+  "td": [
+   "COST"
+  ]
+ },
+ "KO": {
+  "td": [
+   "KO"
+  ]
+ },
+ "PG": {
+  "td": [
+   "PG"
+  ]
+ },
+ "PM": {
+  "td": [
+   "PM"
+  ]
+ },
+ "BRK": {
+  "td": [
+   "BRK.B"
+  ]
+ },
+ "JPM": {
+  "td": [
+   "JPM"
+  ]
+ },
+ "V": {
+  "td": [
+   "V"
+  ]
+ },
+ "MA": {
+  "td": [
+   "MA"
+  ]
+ },
+ "CCB": {
+  "td": [
+   "CICHY"
+  ],
+  "label": "China Construction Bank US ADR (CICHY)",
+  "stooq": [
+   "939.hk",
+   "HKD"
+  ]
+ },
+ "LLY": {
+  "td": [
+   "LLY"
+  ]
+ },
+ "JNJ": {
+  "td": [
+   "JNJ"
+  ]
+ },
+ "ABBV": {
+  "td": [
+   "ABBV"
+  ]
+ },
+ "ROG": {
+  "td": [
+   "RHHBY"
+  ],
+  "label": "Roche US ADR (RHHBY)",
+  "stooq": [
+   "rog.ch",
+   "CHF"
+  ]
+ },
+ "MRK": {
+  "td": [
+   "MRK"
+  ]
+ },
+ "XOM": {
+  "td": [
+   "XOM"
+  ]
+ },
+ "CVX": {
+  "td": [
+   "CVX"
+  ]
+ },
+ "SHEL": {
+  "td": [
+   "SHEL"
+  ],
+  "label": "Shell, New York listing (SHEL)"
+ },
+ "SPCX": {
+  "td": [
+   "SPCX"
+  ]
+ },
+ "GE": {
+  "td": [
+   "GE"
+  ]
+ },
+ "RTX": {
+  "td": [
+   "RTX"
+  ]
+ },
+ "CAT": {
+  "td": [
+   "CAT"
+  ]
+ },
+ "GEV": {
+  "td": [
+   "GEV"
+  ]
+ },
+ "LIN": {
+  "td": [
+   "LIN"
+  ]
+ },
+ "BHP": {
+  "td": [
+   "BHP"
+  ],
+  "label": "BHP, New York listing (BHP)"
+ },
+ "AI.PA": {
+  "td": [
+   "AIQUY"
+  ],
+  "label": "Air Liquide US ADR (AIQUY)",
+  "stooq": [
+   "ai.fr",
+   "EUR"
+  ]
+ },
+ "RIO": {
+  "td": [
+   "RIO"
+  ],
+  "label": "Rio Tinto, New York listing (RIO)"
+ },
+ "SCCO": {
+  "td": [
+   "SCCO"
+  ]
+ },
+ "NEE": {
+  "td": [
+   "NEE"
+  ]
+ },
+ "IBE": {
+  "td": [
+   "IBDRY"
+  ],
+  "label": "Iberdrola US ADR (IBDRY)",
+  "stooq": [
+   "ibe.es",
+   "EUR"
+  ]
+ },
+ "SO": {
+  "td": [
+   "SO"
+  ]
+ },
+ "ENEL": {
+  "td": [
+   "ENLAY"
+  ],
+  "label": "Enel US ADR (ENLAY)",
+  "stooq": [
+   "enel.it",
+   "EUR"
+  ]
+ },
+ "WELL": {
+  "td": [
+   "WELL"
+  ]
+ },
+ "PLD": {
+  "td": [
+   "PLD"
+  ]
+ },
+ "EQIX": {
+  "td": [
+   "EQIX"
+  ]
+ },
+ "SPG": {
+  "td": [
+   "SPG"
+  ]
+ },
+ "AMT": {
+  "td": [
+   "AMT"
+  ]
+ },
+ "BUND": {
+  "ecb": "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y",
+  "ccy": "EUR",
+  "label": "Rebuilt from the daily euro-area AAA 10-year government yield (ECB), in US dollars"
+ },
+ "CHL": {
+  "stooq": [
+   "941.hk",
+   "HKD"
+  ],
+  "label": "China Mobile, Hong Kong listing (Stooq), in US dollars"
+ },
+ "PTR": {
+  "stooq": [
+   "857.hk",
+   "HKD"
+  ],
+  "label": "PetroChina, Hong Kong listing (Stooq), in US dollars"
+ }
+}

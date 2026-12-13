@@ -1,11 +1,19 @@
+# Usage: python3 scripts/build_data.py RAW_DIR OUT_JS [END_MONTH]
+# RAW_DIR holds sp.csv, gold.csv and fx.csv (see scripts/fetch_sources.sh). Without END_MONTH, the last month
+# present in all three sources is used, so the nightly robot extends the data on its own.
 import csv, json, math, sys
 raw = sys.argv[1]; out = sys.argv[2]
-START, END = "1999-01", "2026-11"
+START = "1999-01"
 sp = {}
 for r in csv.DictReader(open(f"{raw}/sp.csv")):
     m = r["Date"][:7]; sp[m] = r
 gold = {r["Date"][:7]: float(r["Price"]) for r in csv.DictReader(open(f"{raw}/gold.csv"))}
 fx = {r["Date"][:7]: 1/float(r["Exchange rate"]) for r in csv.DictReader(open(f"{raw}/fx.csv")) if r["Country"]=="Euro"}  # USD per EUR
+def last_full(d, need):
+    return max(m for m, r in d.items() if need(r))
+END = sys.argv[3] if len(sys.argv) > 3 else min(
+    last_full(sp, lambda r: r.get("SP500") and r.get("Long Interest Rate") and r.get("Consumer Price Index")),
+    max(gold), max(fx))
 months = sorted(m for m in sp if START <= m <= END)
 def f(x):
     try: return float(x)

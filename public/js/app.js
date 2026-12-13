@@ -309,6 +309,43 @@
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const monName = (m) => MON[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
   const nextMonth = (m) => { let y = +m.slice(0, 4), mo = +m.slice(5, 7) + 1; if (mo > 12) { y++; mo = 1; } return y + "-" + (mo < 10 ? "0" : "") + mo; };
+  // Daily prices (public/data/prices.json, refreshed every night by the price robot): buy-and-hold value since the save date.
+  // Start price = last close BEFORE the save day; assets without daily prices are left out and the covered share is shown.
+  let PR = null, prLoading = false;
+  function loadPrices() {
+    if (PR || prLoading) return; prLoading = true;
+    fetch("data/prices.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => { PR = j && j.assets && typeof j.assets === "object" ? j : { assets: {} }; prLoading = false; if (perfOpen) renderMyList(); });
+  }
+  const dayOf = (t) => Math.floor(t / 864e5);
+  function series(id) { // [[day number, close], ...] or null
+    const a = PR && PR.assets[id]; if (!a || !Array.isArray(a.c) || !Array.isArray(a.d) || isNaN(Date.parse(a.s))) return null;
+    let d = dayOf(Date.parse(a.s)); const out = [[d, +a.c[0]]];
+    for (let i = 1; i < a.c.length; i++) { d += +a.d[i - 1] || 1; out.push([d, +a.c[i]]); }
+    return out.every((x) => x[1] > 0 && isFinite(x[1])) ? out : null;
+  }
+  function since(id, day0) { // growth factor of one asset from the last close before day0 to its latest close
+    const z = series(id); if (!z) return null;
+    let i = -1; for (let k = 0; k < z.length && z[k][0] < day0; k++) i = k;
+    const late = i < 0; if (late) i = 0; // saved before the stored window: start at its first day
+    return { g: z[z.length - 1][1] / z[i][1], from: z[i][0], to: z[z.length - 1][0], late };
+  }
+  const dayName = (d) => new Date(d * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  function dailyHtml(p, sd) {
+    if (!PR) { loadPrices(); return `<p class="muted">Loading daily prices…</p>`; }
+    const day0 = dayOf(Date.UTC(sd.getFullYear(), sd.getMonth(), sd.getDate()));
+    const hs = p.holdings.filter((h) => +h.w > 0), tot = hs.reduce((s, h) => s + +h.w, 0);
+    let cov = 0, sum = 0, from = Infinity, to = 0, late = false; const none = [];
+    hs.forEach((h) => { const r = since(h.id, day0); if (!r) { none.push(lib(h.id).name); return; }
+      cov += +h.w; sum += +h.w * r.g; from = Math.min(from, r.from); to = Math.max(to, r.to); late = late || r.late; });
+    if (!cov) return "";
+    if (to <= from || to < day0) return `<p><b>Since saved:</b> first result after the next market close (prices are refreshed every night).</p>`;
+    const g = (sum / cov) * Math.pow(1 - p.fee / 100, (to - from) / 365) - 1;
+    const b = st.sp ? since("SPX", day0) : null;
+    const share = Math.round((cov / tot) * 100);
+    return `<div class="sinceBox"><span class="muted">Since saved${late ? " (from " + esc(dayName(from)) + ", first stored day)" : ""}</span><b class="${g >= 0 ? "up" : "down"}">${spct(g, 2)}</b>${b ? `<span class="muted">S&amp;P 500 ${spct(b.g - 1, 2)}</span>` : ""}</div>
+      <p>Daily closing prices to ${esc(dayName(to))}, refreshed automatically every night, after fees.${share < 100 ? ` Covers ${share}% of the portfolio: no daily price yet for ${esc(none.join(", "))}.` : ""}</p>`;
+  }
   function perfHtml(p) {
     if (!p.holdings.some((h) => +h.w > 0)) return `<div class="svPerf"><p>All weights are 0%: nothing to measure.</p></div>`;
     const run = (o) => S.replay(Object.assign({ hist: H, holdings: p.holdings, capital: 100, monthly: 0, fee: p.fee }, o));
@@ -325,10 +362,11 @@
     const from = sm && (nextMonth(sm) < H.rows[0][0] ? H.rows[0][0] : nextMonth(sm));
     let since;
     if (!sm) since = "Save date unknown.";
-    else if (from > H.meta.end) since = `Since saved (${esc(fmtDate(p.saved))}): first result once ${monName(from)} prices are in the data. The data currently ends in ${monName(H.meta.end)} and is updated monthly.`;
+    else if (from > H.meta.end) since = `Since saved, monthly data: first result once ${monName(from)} is in the data (updated automatically).`;
     else { const r = run({ from }); since = `Since saved (${esc(monName(from))} → ${esc(monName(H.meta.end))}): <b class="${r.stats.cum >= 0 ? "up" : "down"}">${spct(r.stats.cum)}</b>${st.sp ? ` vs S&amp;P 500 ${spct(r.stats.bcum)}` : ""}.`; }
     const prox = y1.stats.proxies.length ? ` <b>Approximate:</b> no real price history yet for ${esc(y1.stats.proxies.join(", "))}, so their part is a statistical proxy built from their market factor.` : "";
-    return `<div class="svPerf"><div class="row3">${cell("Past year", y1)}${cell("5 years", y5)}${cell("20 years", y20)}</div>${spark}<p>${since}</p><p>Real monthly data to ${esc(monName(H.meta.end))}, after fees, without contributions.${prox}</p></div>`;
+    const daily = sm ? dailyHtml(p, sd) : "";
+    return `<div class="svPerf">${daily}<div class="row3">${cell("Past year", y1)}${cell("5 years", y5)}${cell("20 years", y20)}</div>${spark}${daily ? "" : `<p>${since}</p>`}<p>Real monthly data to ${esc(monName(H.meta.end))}, after fees, without contributions.${prox}</p></div>`;
   }
 
   $("saveForm").addEventListener("submit", (e) => {
