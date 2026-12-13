@@ -24,24 +24,32 @@
   // Saved state is untrusted (it can be stale or edited): copy only known keys, with checked types and ranges
   const num = (x, lo, hi, d) => { x = Number(x); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
   const oneOf = (x, list, d) => (list.includes(x) ? x : d);
+  // Portfolio fields only (no tab or chart choices): used by saved portfolios, share links and file import
+  const PKEYS = ["holdings", "profile", "cap", "mon", "fee", "win", "fat"];
+  function cleanPortfolio(s) {
+    if (!s || typeof s !== "object" || !Array.isArray(s.holdings)) return null;
+    const seen = new Set();
+    const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id) && !seen.has(h.id) && seen.add(h.id)).slice(0, S.LIB.length).map((h) => {
+      const o = { id: h.id, w: num(h.w, 0, 1000, 0) };
+      if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, S.MU_MAX * 100, 0);
+      if (h.vol != null && isFinite(+h.vol)) o.vol = num(h.vol, 0, S.VOL_MAX * 100, 0);
+      return o;
+    });
+    if (!hs.length) return null;
+    return { holdings: hs, profile: oneOf(s.profile, Object.keys(S.PROFILES).concat("custom"), "custom"),
+      cap: num(s.cap, 0, 1e12, DEF.cap), mon: num(s.mon, 0, 1e9, DEF.mon), fee: num(s.fee, 0, 10, DEF.fee),
+      win: oneOf(+s.win, [0, 5, 10, 20], DEF.win), fat: typeof s.fat === "boolean" ? s.fat : DEF.fat };
+  }
   function load() {
     const d = JSON.parse(JSON.stringify(DEF));
     try {
       const s = JSON.parse(localStorage.getItem("sss-v2"));
-      if (!s || typeof s !== "object" || !Array.isArray(s.holdings)) return d;
-      const seen = new Set();
-      const hs = s.holdings.filter((h) => h && typeof h.id === "string" && lib(h.id) && !seen.has(h.id) && seen.add(h.id)).slice(0, S.LIB.length).map((h) => {
-        const o = { id: h.id, w: num(h.w, 0, 1000, 0) };
-        if (h.mu != null && isFinite(+h.mu)) o.mu = num(h.mu, S.MU_MIN * 100, S.MU_MAX * 100, 0);
-        if (h.vol != null && isFinite(+h.vol)) o.vol = num(h.vol, 0, S.VOL_MAX * 100, 0);
-        return o;
-      });
-      if (!hs.length) return d;
-      return { holdings: hs, profile: oneOf(s.profile, Object.keys(S.PROFILES).concat("custom"), "custom"),
-        cap: num(s.cap, 0, 1e12, DEF.cap), mon: num(s.mon, 0, 1e9, DEF.mon), fee: num(s.fee, 0, 10, DEF.fee),
-        win: oneOf(+s.win, [0, 5, 10, 20], DEF.win), fat: typeof s.fat === "boolean" ? s.fat : DEF.fat,
+      const p = cleanPortfolio(s);
+      if (!p) return d;
+      return Object.assign(p, {
         years: oneOf(+s.years, [5, 10, 20, 30], DEF.years), bt: oneOf(+s.bt, [1, 3, 5, 10, 20], DEF.bt),
-        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab) };
+        crisis: oneOf(s.crisis, S.CRISES.map((c) => c.id), DEF.crisis), tab: oneOf(s.tab, TABS, DEF.tab),
+        name: typeof s.name === "string" ? s.name.slice(0, 40) : "" });
     } catch (e) { return d; }
   }
   let st = load();
@@ -106,7 +114,7 @@
   let asTimer = null;
   $("asQ").addEventListener("input", () => { clearTimeout(asTimer); asTimer = setTimeout(renderAssets, 120); });
   $("asCats").addEventListener("click", (e) => { const c = e.target.dataset.cat; if (c) { asCat = c; renderAssets(); } });
-  $("asList").addEventListener("click", (e) => { const id = e.target.dataset.add; if (id && lib(id)) { st.holdings.push({ id, w: 10 }); st.profile = "custom"; renderProfiles(); renderHoldings(); soon(true); renderAssets(); } });
+  $("asList").addEventListener("click", (e) => { const id = e.target.dataset.add; if (id && addAsset(id)) { renderAssets(); const nb = $("asList").querySelector(`[data-add="${CSS.escape(id)}"]`); if (nb) nb.focus(); } });
 
   // ---------- holdings panel ----------
   let editing = null;
@@ -122,19 +130,34 @@
     st.profile = p; editing = null; changed();
   });
   function histStats() { return S.factorStats(H, st.win); }
+  const total = () => st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
   function renderTotal() {
-    const tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0);
-    const off = tot > 0 && Math.abs(tot - 100) > 0.05;
-    $("wTotal").textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (off ? " · scaled to 100%" : "");
-    $("wTotal").classList.toggle("warn", off); $("normBtn").hidden = !off;
-    renderMobileBar();
+    const tot = total();
+    const off = tot > 0 && Math.abs(tot - 100) > 0.05, left = Math.round((100 - tot) * 10) / 10;
+    const t = $("wTotal");
+    t.textContent = "Total " + Math.round(tot * 10) / 10 + "%" + (!off ? " ✓" : left > 0 ? " · " + left + "% left to allocate" : " · " + -left + "% too much");
+    t.classList.toggle("warn", off); t.classList.toggle("ok", !off && tot > 0);
+    t.title = off ? "The simulation scales weights to 100%. Click Make 100% to fix the numbers." : "";
+    $("normBtn").hidden = !off; $("eqBtn").hidden = st.holdings.length < 2;
+    // Allocation bar: one segment per asset, coloured by category; the grey rest shows what is still unallocated
+    const scale = Math.max(100, tot);
+    $("allocBar").innerHTML = st.holdings.filter((h) => +h.w > 0).map((h) => { const a = lib(h.id);
+      return `<i style="width:${((+h.w / scale) * 100).toFixed(2)}%;background:${CLS_COL[a.cls] || "#888"}" title="${esc(a.name)} ${+h.w}%"></i>`; }).join("");
+    renderMobileBar(); renderCurName();
   }
   $("normBtn").onclick = () => {
-    const tot = st.holdings.reduce((s, h) => s + (+h.w || 0), 0); if (!(tot > 0)) return;
+    const tot = total(); if (!(tot > 0)) return;
     st.holdings.forEach((h) => (h.w = Math.round(((+h.w || 0) / tot) * 1000) / 10));
     // rounding can leave 99.9 or 100.1: give the difference to the largest weight
     const big = st.holdings.reduce((a, h) => (h.w > a.w ? h : a), st.holdings[0]);
     big.w = Math.round((big.w + 100 - st.holdings.reduce((s, h) => s + h.w, 0)) * 10) / 10;
+    st.profile = "custom"; changed();
+  };
+  $("eqBtn").onclick = () => {
+    const n = st.holdings.length; if (!n) return;
+    const each = Math.floor(1000 / n) / 10; // one decimal, rounded down; the rest goes to the first asset
+    st.holdings.forEach((h) => (h.w = each));
+    st.holdings[0].w = Math.round((100 - each * (n - 1)) * 10) / 10;
     st.profile = "custom"; changed();
   };
   function renderMobileBar() {
@@ -162,9 +185,7 @@
         <input class="wIn" type="number" min="0" max="100" step="1" aria-label="Weight of ${esc(a.name)} in %" data-w="${i}" value="${Number(h.w) || 0}">
         <button class="rm" data-rm="${i}" aria-label="Remove ${esc(a.name)}">×</button>${ed}</li>`;
     }).join("") || `<li><span></span><span class="muted">Add an asset to start.</span></li>`;
-    const have = new Set(st.holdings.map((h) => h.id)), groups = {};
-    S.LIB.forEach((a) => { if (!have.has(a.id)) (groups[a.cls] = groups[a.cls] || []).push(a); });
-    $("addSel").innerHTML = `<option value="">+ Add an asset…</option>` + S.CLASS_ORDER.filter((g) => groups[g]).map((g) => `<optgroup label="${esc(g)}">${groups[g].map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</optgroup>`).join("");
+    renderPicker();
   }
   $("holdings").addEventListener("input", (e) => {
     const t = e.target;
@@ -178,7 +199,174 @@
     if (d.inf) showAsset(d.inf);
     if (d.reset != null) { delete st.holdings[d.reset].mu; delete st.holdings[d.reset].vol; editing = null; changed(); }
   });
-  $("addSel").onchange = (e) => { if (!e.target.value) return; st.holdings.push({ id: e.target.value, w: 10 }); st.profile = "custom"; changed(); };
+
+  // ---------- asset picker (search with suggestions, replaces the long drop-down list) ----------
+  // New asset weight: whatever is left to reach 100%, or 10% if the portfolio is already full (then "Make 100%" appears)
+  function addAsset(id) {
+    if (!lib(id) || st.holdings.some((h) => h.id === id)) return false;
+    const left = Math.round((100 - total()) * 10) / 10;
+    st.holdings.push({ id, w: left >= 1 ? left : 10 }); st.profile = "custom"; changed();
+    toast(lib(id).name + " added at " + (left >= 1 ? left : 10) + "%");
+    return true;
+  }
+  const POPULAR = ["URTH", "QQQ", "EEM", "UST10", "GOLD", "BTC", "AAPL", "NVDA"];
+  const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // Rank: exact ticker, then name/ticker starting with the query, then any word starting with it, then anywhere (also in the description)
+  function search(q) {
+    const have = new Set(st.holdings.map((h) => h.id)), words = norm(q).split(/\s+/).filter(Boolean);
+    const pool = S.LIB.filter((a) => !have.has(a.id));
+    if (!words.length) return POPULAR.map(lib).filter((a) => a && !have.has(a.id));
+    const score = (a) => {
+      const name = norm(a.name), tick = norm(a.ticker + " " + a.id), cls = norm(a.cls), all = name + " " + tick + " " + cls + " " + norm(a.desc);
+      if (!words.every((w) => all.includes(w))) return -1;
+      const w = words[0]; let s = 0;
+      if (tick.split(/[\s/.]+/).includes(w)) s += 100;
+      if (name.startsWith(w)) s += 60; else if ((" " + name).includes(" " + w)) s += 40; else if (name.includes(w)) s += 25;
+      if (tick.startsWith(w)) s += 30;
+      if (cls.includes(w)) s += 15;
+      return s + (a.mcap ? Math.min(5, a.mcap / 1000) : 0);
+    };
+    return pool.map((a) => [a, score(a)]).filter((x) => x[1] >= 0).sort((x, y) => y[1] - x[1]).slice(0, 8).map((x) => x[0]);
+  }
+  let pickRes = [], pickAt = -1;
+  function badgeOf(a) { return `<span class="badge sm" style="background:${CLS_COL[a.cls] || "#888"}">${esc(String(a.ticker || a.id).replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase())}</span>`; }
+  function renderPicker() {
+    const have = new Set(st.holdings.map((h) => h.id));
+    $("quickAdd").innerHTML = POPULAR.filter((id) => lib(id) && !have.has(id)).slice(0, 4).map((id) => `<button type="button" class="linkBtn inl" data-quick="${esc(id)}">${esc(lib(id).name)}</button>`).join(", ") || "all added";
+    if (!$("pickList").hidden) drawPick();
+  }
+  function drawPick() {
+    const q = $("pickQ").value.trim(); pickRes = search(q);
+    if (pickAt >= pickRes.length) pickAt = pickRes.length - 1;
+    const head = q ? "" : `<li class="pickHead" role="presentation">Popular choices</li>`;
+    $("pickList").innerHTML = head + (pickRes.map((a, i) => `<li role="option" id="pk-${i}" data-pick="${esc(a.id)}" aria-selected="${i === pickAt}" class="${i === pickAt ? "on" : ""}">${badgeOf(a)}<span class="pkTxt"><b>${esc(a.name)}</b><span class="muted small">${esc(a.ticker)} · ${esc(a.cls)}</span></span><span class="tag ${a.hist ? "hist" : "est"}">${a.hist ? "History" : "Estimate"}</span></li>`).join("") ||
+      `<li class="pickHead" role="presentation">No asset matches “${esc(q)}”. Try a ticker (NVDA), a sector (energy) or a theme (crypto).</li>`);
+    $("pickQ").setAttribute("aria-activedescendant", pickAt >= 0 ? "pk-" + pickAt : "");
+    const on = $("pickList").querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function openPick(open) { $("pickList").hidden = !open; $("pickQ").setAttribute("aria-expanded", open); if (open) drawPick(); else pickAt = -1; }
+  $("pickQ").addEventListener("focus", () => openPick(true));
+  $("pickQ").addEventListener("input", () => { pickAt = $("pickQ").value.trim() ? 0 : -1; openPick(true); });
+  $("pickQ").addEventListener("keydown", (e) => {
+    const n = pickRes.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); if ($("pickList").hidden) openPick(true); pickAt = n ? (pickAt + 1) % n : -1; drawPick(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); pickAt = n ? (pickAt <= 0 ? n - 1 : pickAt - 1) : -1; drawPick(); }
+    else if (e.key === "Enter") { e.preventDefault(); const a = pickRes[pickAt >= 0 ? pickAt : 0]; if (a && $("pickQ").value.trim() || pickAt >= 0) pickOne(a); }
+    else if (e.key === "Escape") { if (!$("pickList").hidden) { e.preventDefault(); openPick(false); } }
+  });
+  function pickOne(a) { if (!a) return; addAsset(a.id); $("pickQ").value = ""; pickAt = -1; $("pickQ").focus(); openPick(true); }
+  $("pickList").addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the search box
+  $("pickList").addEventListener("click", (e) => { const li = e.target.closest("[data-pick]"); if (li) pickOne(lib(li.dataset.pick)); });
+  document.addEventListener("pointerdown", (e) => { if (!$("picker").contains(e.target)) openPick(false); });
+  $("pickQ").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("pickQ")) openPick(false); }, 0));
+  $("quickAdd").addEventListener("click", (e) => { const id = e.target.dataset.quick; if (id) addAsset(id); });
+  $("browseBtn").onclick = () => { goTab("as"); $("tab-as").scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("asQ").focus({ preventScroll: true }), 300); };
+
+  // ---------- my portfolios: saved in this browser (localStorage), plus share link and file export/import ----------
+  const MYKEY = "sss-portfolios-v1", MYMAX = 50;
+  const snap = (p) => JSON.stringify(PKEYS.map((k) => p[k]));
+  function readMy() {
+    try { const a = JSON.parse(localStorage.getItem(MYKEY)); if (!Array.isArray(a)) return [];
+      return a.map((x) => { const p = x && cleanPortfolio(x); return p && typeof x.name === "string" && x.name.trim() ? Object.assign(p, { name: x.name.trim().slice(0, 40), saved: typeof x.saved === "string" ? x.saved : "" }) : null; }).filter(Boolean).slice(0, MYMAX);
+    } catch (e) { return []; }
+  }
+  let my = readMy();
+  function writeMy() { try { localStorage.setItem(MYKEY, JSON.stringify(my)); return true; } catch (e) { toast("Could not save: this browser blocks local storage (private mode?)."); return false; } }
+  const pick = (o) => { const r = {}; PKEYS.forEach((k) => (r[k] = JSON.parse(JSON.stringify(o[k])))); return r; };
+  const fmtDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
+  function summary(p) { const n = p.holdings.length; return n + " asset" + (n === 1 ? "" : "s") + " · " + usdK(p.cap) + (p.mon ? " + " + usdK(p.mon) + "/mo" : ""); }
+  function renderCurName() {
+    const m = st.name && my.find((x) => x.name === st.name);
+    $("curName").textContent = m ? (snap(m) === snap(st) ? m.name : m.name + " · edited") : "";
+  }
+  function renderMy() {
+    $("myCount").textContent = my.length ? my.length + " saved" : "";
+    $("savedList").innerHTML = my.map((p, i) => `<li class="${p.name === st.name ? "cur" : ""}"><div class="svTxt"><b>${esc(p.name)}</b><span class="muted small">${esc(summary(p))}${p.saved ? " · " + esc(fmtDate(p.saved)) : ""}</span></div>
+      <button type="button" class="chipBtn" data-load="${i}" aria-label="Load ${esc(p.name)}">Load</button><button type="button" class="rm" data-del="${i}" aria-label="Delete ${esc(p.name)}">×</button></li>`).join("") ||
+      `<li class="empty muted small">No saved portfolio yet. Build one above, give it a name and press Save.</li>`;
+    renderCurName();
+  }
+  $("saveForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("saveName").value.trim().slice(0, 40) || (st.name || "");
+    if (!name) { $("saveName").focus(); toast("Type a name first."); return; }
+    if (!st.holdings.length) { toast("Add at least one asset before saving."); return; }
+    const p = Object.assign(pick(st), { name, saved: new Date().toISOString() });
+    const i = my.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (i < 0 && my.length >= MYMAX) { toast("You already have " + MYMAX + " saved portfolios: delete one first."); return; }
+    const old = my.slice();
+    if (i >= 0) my[i] = p; else my.unshift(p);
+    if (!writeMy()) { my = old; return; }
+    st.name = name; save(); $("saveName").value = ""; renderMy();
+    toast(i >= 0 ? "“" + name + "” updated" : "“" + name + "” saved in this browser");
+  });
+  function applyPortfolio(p, name) {
+    Object.assign(st, pick(p)); st.name = name || ""; editing = null;
+    syncInputs(); changed(); renderMy();
+  }
+  $("savedList").addEventListener("click", (e) => {
+    const d = e.target.dataset;
+    if (d.load != null) { const p = my[+d.load]; if (p) { applyPortfolio(p, p.name); toast("“" + p.name + "” loaded"); } }
+    if (d.del != null) {
+      const i = +d.del, p = my[i]; if (!p) return;
+      my.splice(i, 1); writeMy(); renderMy();
+      toast("“" + p.name + "” deleted", "Undo", () => { my.splice(Math.min(i, my.length), 0, p); writeMy(); renderMy(); });
+    }
+  });
+  // Share link: the portfolio is packed into the address (?p=...), nothing is sent to a server
+  const b64e = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64d = (str) => new TextDecoder().decode(Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+  function shareUrl() {
+    const p = pick(st), c = { v: 1, h: p.holdings.map((h) => [h.id, h.w].concat(h.mu != null || h.vol != null ? [h.mu ?? null, h.vol ?? null] : [])), c: p.cap, m: p.mon, f: p.fee, w: p.win, t: p.fat ? 1 : 0, n: st.name || undefined };
+    return location.origin + location.pathname + "?p=" + b64e(JSON.stringify(c)) + "#simulation";
+  }
+  function fromShare(str) {
+    const c = JSON.parse(b64d(str));
+    if (!c || !Array.isArray(c.h)) return null;
+    const p = cleanPortfolio({ holdings: c.h.map((x) => Array.isArray(x) ? { id: x[0], w: x[1], mu: x[2], vol: x[3] } : null), profile: "custom", cap: c.c, mon: c.m, fee: c.f, win: c.w, fat: c.t === 1 });
+    return p && { p, name: typeof c.n === "string" ? c.n.slice(0, 40) : "" };
+  }
+  $("shareBtn").onclick = async () => {
+    const url = shareUrl(), out = $("shareOut");
+    out.value = url; out.hidden = false;
+    try { await navigator.clipboard.writeText(url); toast("Share link copied. Anyone who opens it sees this portfolio."); }
+    catch (e) { out.focus(); out.select(); toast("Copy the link shown below the buttons."); }
+  };
+  $("exportBtn").onclick = () => {
+    const list = my.length ? my : [Object.assign(pick(st), { name: st.name || "My portfolio", saved: new Date().toISOString() })];
+    const blob = new Blob([JSON.stringify({ app: "sacha-soulat-simulator", version: 1, exported: new Date().toISOString(), portfolios: list }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "my-portfolios.json";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(list.length + " portfolio" + (list.length === 1 ? "" : "s") + " exported to my-portfolios.json");
+  };
+  $("importBtn").onclick = () => $("importFile").click();
+  $("importFile").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    if (f.size > 1e6) { toast("This file is too large to be a portfolio export."); return; }
+    try {
+      const j = JSON.parse(await f.text()), arr = Array.isArray(j) ? j : j && Array.isArray(j.portfolios) ? j.portfolios : [j];
+      let added = 0, skipped = 0; const old = my.slice();
+      arr.forEach((x) => {
+        const p = x && cleanPortfolio(x);
+        if (!p) { skipped++; return; }
+        let name = (typeof x.name === "string" && x.name.trim() ? x.name.trim() : "Imported").slice(0, 40), k = 2;
+        while (my.some((y) => y.name.toLowerCase() === name.toLowerCase())) name = (name.replace(/ \(\d+\)$/, "").slice(0, 34) + " (" + k++ + ")");
+        if (my.length >= MYMAX) { skipped++; return; }
+        my.push(Object.assign(p, { name, saved: typeof x.saved === "string" ? x.saved : new Date().toISOString() })); added++;
+      });
+      if (added && !writeMy()) { my = old; return; }
+      renderMy(); toast(added ? added + " portfolio" + (added === 1 ? "" : "s") + " imported" + (skipped ? ", " + skipped + " skipped (not valid)" : "") : "Nothing imported: no valid portfolio in this file.");
+    } catch (err) { toast("Could not read this file: it is not a portfolio export."); }
+  };
+
+  // ---------- toast (short confirmation, with an optional Undo) ----------
+  let toastT = null, toastFn = null;
+  function toast(msg, act, fn) {
+    $("toastMsg").textContent = msg; toastFn = fn || null;
+    $("toastAct").hidden = !act; $("toastAct").textContent = act || "";
+    $("toast").hidden = false; clearTimeout(toastT); toastT = setTimeout(() => ($("toast").hidden = true), act ? 6000 : 3000);
+  }
+  $("toastAct").onclick = () => { const f = toastFn; toastFn = null; $("toast").hidden = true; if (f) f(); };
 
   // ---------- settings ----------
   const bind = (id, key, parse) => { const el = $(id); el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => { st[key] = parse(el); renderMobileBar(); soon(key !== "win"); }); };
@@ -187,7 +375,7 @@
   bind("fee", "fee", (el) => Math.max(0, parseFloat(el.value) || 0));
   bind("win", "win", (el) => oneOf(+el.value, [0, 5, 10, 20], DEF.win));
   bind("fat", "fat", (el) => el.checked);
-  $("resetBtn").onclick = () => { const tab = st.tab; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; editing = null; syncInputs(); markPills(); changed(); };
+  $("resetBtn").onclick = () => { const tab = st.tab; st = JSON.parse(JSON.stringify(DEF)); st.tab = tab; st.name = ""; editing = null; syncInputs(); markPills(); changed(); };
   function syncInputs() { $("cap").value = st.cap; $("mon").value = st.mon; $("fee").value = st.fee; $("win").value = st.win; $("fat").checked = st.fat; }
 
   // ---------- tabs & pills ----------
@@ -224,7 +412,7 @@
 
   // ---------- run ----------
   let timer = null, simDirty = true;
-  function changed() { renderProfiles(); renderHoldings(); soon(); }
+  function changed() { renderProfiles(); renderHoldings(); soon(); renderMy(); }
   function soon(keepHoldings) { save(); simDirty = true; if (!keepHoldings) renderHoldings(); clearTimeout(timer); timer = setTimeout(() => renderTab(true), 180); }
   function cfg() { return { holdings: st.holdings.map((h) => Object.assign({}, h)), capital: st.cap, monthly: st.mon, fee: st.fee, window: st.win, fatTails: st.fat, years: st.years, paths: st.holdings.length > 25 ? 500 : 1000, seed: 20261209 }; }
   // Simulation runs in a Web Worker (the page stays responsive); results are cached per settings, so switching back is instant.
@@ -417,5 +605,11 @@
 
   // ---------- start ----------
   const ht = fromHash(); if (ht) st.tab = ht;
-  syncInputs(); renderProfiles(); renderHoldings(); markPills(); showTab();
+  let shared = null;
+  try { const q = new URLSearchParams(location.search).get("p"); if (q) shared = fromShare(q) || "bad"; } catch (e) { shared = "bad"; }
+  if (shared && shared !== "bad") { Object.assign(st, shared.p); st.name = ""; }
+  if (shared) history.replaceState(null, "", location.pathname + location.hash); // clean address: refresh keeps your own edits
+  syncInputs(); renderProfiles(); renderHoldings(); markPills(); showTab(); renderMy();
+  if (shared === "bad") toast("This share link is broken or incomplete: your own portfolio is shown instead.");
+  else if (shared) { save(); toast("Shared portfolio" + (shared.name ? " “" + shared.name + "”" : "") + " opened. Save it to keep it.", "Save", () => { $("saveName").value = shared.name || ""; $("saveName").focus(); }); }
 })();
